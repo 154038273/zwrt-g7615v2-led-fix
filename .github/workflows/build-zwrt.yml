@@ -15,6 +15,9 @@ on:
         description: "上游 ZWRT 分支/提交 SHA（默认 next）"
         required: false
         default: "next"
+  schedule:
+    # 每 3 小时检查一次上游 fxfall/ZWRT@next；无新提交则跳过编译
+    - cron: '0 */3 * * *'
 
 permissions:
   contents: write
@@ -32,12 +35,37 @@ jobs:
       - name: Checkout config repo
         uses: actions/checkout@v4
 
+      - name: "Check upstream changes (scheduled: skip if unchanged)"
+        id: check_upstream
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -e
+          UPSTREAM_SHA=$(curl -s "https://api.github.com/repos/fxfall/ZWRT/commits/next" | jq -r '.sha')
+          UPSTREAM_SHORT=${UPSTREAM_SHA:0:7}
+          LAST_TAG=$(gh release view --repo "$REPO" --json tagName --jq .tagName 2>/dev/null || echo "")
+          LAST_SHA=$(echo "$LAST_TAG" | grep -oE '[0-9a-f]{7}$' || true)
+          echo "upstream=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+          echo "upstream_short=$UPSTREAM_SHORT" >> "$GITHUB_OUTPUT"
+          echo "last_release_tag=$LAST_TAG" >> "$GITHUB_OUTPUT"
+          echo "last_built_short=$LAST_SHA" >> "$GITHUB_OUTPUT"
+          if [ "$EVENT_NAME" = "schedule" ] && [ -n "$LAST_SHA" ] && [ "$UPSTREAM_SHORT" = "$LAST_SHA" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::No upstream change since $LAST_SHA; scheduled run skipped."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Free disk space
+        if: steps.check_upstream.outputs.skip != 'true'
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
           df -h
 
       - name: Install build dependencies
+        if: steps.check_upstream.outputs.skip != 'true'
         run: |
           sudo apt-get update -y
           sudo apt-get install -y \
@@ -52,6 +80,7 @@ jobs:
             uglifyjs upx-ucl unzip wget xmlto xsltproc xxd zlib1g-dev zstd
 
       - name: Clone fxfall/ZWRT
+        if: steps.check_upstream.outputs.skip != 'true'
         id: zwrt
         run: |
           git clone --depth=1 -b "${{ inputs.zwrt_ref || 'next' }}" \
@@ -62,7 +91,7 @@ jobs:
           echo "tag=zwrt-${DATE}-${SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Restore ccache & dl cache
-        if: ${{ inputs.enable_ccache }}
+        if: steps.check_upstream.outputs.skip != 'true' && inputs.enable_ccache
         uses: actions/cache@v4
         with:
           path: |
@@ -74,17 +103,20 @@ jobs:
             zwrt-ccache-
 
       - name: Apply G7615V2 telecom-bom LED fix
+        if: steps.check_upstream.outputs.skip != 'true'
         run: |
           DTS="zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts"
           python3 "${{ github.workspace }}/scripts/fix_g7615v2_leds.py" "$DTS"
 
       - name: Update & install feeds
+        if: steps.check_upstream.outputs.skip != 'true'
         working-directory: zwrt
         run: |
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
       - name: Apply .config
+        if: steps.check_upstream.outputs.skip != 'true'
         env:
           CONFIG_FILE: ${{ inputs.config_file || 'configs/my.config' }}
           ENABLE_CCACHE: ${{ inputs.enable_ccache }}
@@ -97,12 +129,14 @@ jobs:
           make defconfig
 
       - name: Download sources
+        if: steps.check_upstream.outputs.skip != 'true'
         working-directory: zwrt
         run: |
           make download -j"$(nproc)"
           find dl -size -1024c -exec rm -f {} \;
 
       - name: Build firmware
+        if: steps.check_upstream.outputs.skip != 'true'
         working-directory: zwrt
         env:
           ENABLE_CCACHE: ${{ inputs.enable_ccache }}
@@ -117,12 +151,14 @@ jobs:
           fi
 
       - name: Collect artifacts
+        if: steps.check_upstream.outputs.skip != 'true'
         run: |
           mkdir -p release
           find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
           ls -lh release/
 
       - name: Publish GitHub Release
+        if: steps.check_upstream.outputs.skip != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.zwrt.outputs.tag }}
