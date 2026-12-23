@@ -123,6 +123,13 @@ jobs:
           set -e
           # 与 Nattsu39/ZWRT-builder 一致：机型种子 + common 基线 + mt76 无线驱动
           cat ../configs/my.config ../configs/common.config ../configs/wifi-mt76.config > .config
+
+          # 递增版本号：计数=工作流运行号（每次 +1），哈希=上游短 SHA。
+          # 格式 r<count>-<hash>，供 luci-app-fwupdate 按计数比较新旧固件。
+          REV="r${GITHUB_RUN_NUMBER}-${{ steps.zwrt.outputs.sha }}"
+          printf 'CONFIG_VERSION_CODE=%s\n' "$REV" >> .config
+          echo "version_code=${REV}"
+
           make defconfig
 
           # 裁剪板型上不存在的硬件 kmod（声卡/视频/CAN/无线网卡/桌面 PCIe 网卡等）
@@ -172,7 +179,15 @@ jobs:
         if: steps.check_upstream.outputs.skip != 'true'
         run: |
           mkdir -p release
-          find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
+          REV="r${GITHUB_RUN_NUMBER}-${{ steps.zwrt.outputs.sha }}"
+          # sysupgrade 镜像按 fwupdate 约定命名：...-sysupgrade-r<count>-<hash>.bin
+          for f in zwrt/bin/targets/zte/zx279133/*-sysupgrade.bin; do
+            [ -e "$f" ] || continue
+            base="$(basename "$f" .bin)"
+            cp -v "$f" "release/${base}-${REV}.bin"
+          done
+          # 其余产物（initramfs / rootfs / manifest / buildinfo / sha256sums）原样复制
+          find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f ! -name '*-sysupgrade.bin' -exec cp -v {} release/ \;
           ls -lh release/
 
       - name: Publish GitHub Release
