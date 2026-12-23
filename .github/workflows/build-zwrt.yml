@@ -1,0 +1,134 @@
+name: Build ZWRT G7615V2 (LED fix)
+
+on:
+  workflow_dispatch:
+    inputs:
+      config_file:
+        description: "配置文件路径"
+        required: true
+        default: "configs/my.config"
+      enable_ccache:
+        description: "启用 ccache + dl 缓存加速（首次建缓存，后续提速）"
+        type: boolean
+        default: true
+      zwrt_ref:
+        description: "上游 ZWRT 分支/提交 SHA（默认 next）"
+        required: false
+        default: "next"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: file_macro,locale,time_macros
+      CCACHE_MAXSIZE: 4G
+
+    steps:
+      - name: Checkout config repo
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y \
+            ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler file flex gawk gettext \
+            gcc-multilib g++-multilib git gperf haveged help2man intltool \
+            lib32gcc-s1 libc6-dev-i386 libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev \
+            libmpc-dev libmpfr-dev libncurses-dev libpython3-dev libreadline-dev \
+            libssl-dev libtool libyaml-dev lld llvm ninja-build p7zip p7zip-full patch \
+            pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo time \
+            uglifyjs upx-ucl unzip wget xmlto xsltproc xxd zlib1g-dev zstd
+
+      - name: Clone fxfall/ZWRT
+        id: zwrt
+        run: |
+          git clone --depth=1 -b "${{ inputs.zwrt_ref || 'next' }}" \
+            https://github.com/fxfall/ZWRT.git zwrt
+          SHA=$(git -C zwrt rev-parse --short HEAD)
+          DATE=$(TZ='Asia/Shanghai' date +'%Y%m%d')
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "tag=zwrt-${DATE}-${SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore ccache & dl cache
+        if: ${{ inputs.enable_ccache }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            zwrt/.ccache
+            zwrt/dl
+          key: zwrt-ccache-${{ hashFiles('configs/**') }}-${{ github.run_id }}
+          restore-keys: |
+            zwrt-ccache-${{ hashFiles('configs/**') }}-
+            zwrt-ccache-
+
+      - name: Apply G7615V2 telecom-bom LED fix
+        run: |
+          DTS="zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts"
+          python3 "${{ github.workspace }}/scripts/fix_g7615v2_leds.py" "$DTS"
+
+      - name: Update & install feeds
+        working-directory: zwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Apply .config
+        env:
+          CONFIG_FILE: ${{ inputs.config_file || 'configs/my.config' }}
+          ENABLE_CCACHE: ${{ inputs.enable_ccache }}
+        run: |
+          cp "${CONFIG_FILE}" zwrt/.config
+          if [ "${ENABLE_CCACHE}" = "true" ]; then
+            printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> zwrt/.config
+          fi
+          cd zwrt
+          make defconfig
+
+      - name: Download sources
+        working-directory: zwrt
+        run: |
+          make download -j"$(nproc)"
+          find dl -size -1024c -exec rm -f {} \;
+
+      - name: Build firmware
+        working-directory: zwrt
+        env:
+          ENABLE_CCACHE: ${{ inputs.enable_ccache }}
+        run: |
+          if [ "${ENABLE_CCACHE}" = "true" ]; then
+            CCACHE_DIR="$PWD/.ccache" ccache -z || true
+          fi
+          make -j"$(nproc)" || make -j1 V=s
+          if [ "${ENABLE_CCACHE}" = "true" ]; then
+            echo "===== ccache 命中率统计 ====="
+            CCACHE_DIR="$PWD/.ccache" ccache -s || true
+          fi
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p release
+          find zwrt/bin/targets/zte/zx279133 -maxdepth 1 -type f -exec cp -v {} release/ \;
+          ls -lh release/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.zwrt.outputs.tag }}
+          name: "ZWRT ${{ steps.zwrt.outputs.tag }} (G7615V2 LED fix)"
+          body: |
+            - Source: `fxfall/ZWRT@${{ inputs.zwrt_ref || 'next' }}` (`${{ steps.zwrt.outputs.sha }}`)
+            - Config: `${{ inputs.config_file || 'configs/my.config' }}`
+            - LED fix (telecom BOM, issue #414): power=gpio1.6, wlan=gpio1.13, wps=gpio0.6
+          files: release/*
