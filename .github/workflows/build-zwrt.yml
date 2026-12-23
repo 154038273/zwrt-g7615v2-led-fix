@@ -3,10 +3,6 @@ name: Build ZWRT G7615V2 (LED fix)
 on:
   workflow_dispatch:
     inputs:
-      config_file:
-        description: "配置文件路径"
-        required: true
-        default: "configs/my.config"
       enable_ccache:
         description: "启用 ccache + dl 缓存加速（首次建缓存，后续提速）"
         type: boolean
@@ -102,6 +98,11 @@ jobs:
             zwrt-ccache-${{ hashFiles('configs/**') }}-
             zwrt-ccache-
 
+      - name: Apply upstream compatibility patches
+        if: steps.check_upstream.outputs.skip != 'true'
+        run: |
+          python3 "${{ github.workspace }}/scripts/patch-upstream.py" zwrt
+
       - name: Apply G7615V2 telecom-bom LED fix
         if: steps.check_upstream.outputs.skip != 'true'
         run: |
@@ -115,18 +116,34 @@ jobs:
           ./scripts/feeds update -a
           ./scripts/feeds install -a
 
-      - name: Apply .config
+      - name: Assemble .config and prune unrelated kmods
         if: steps.check_upstream.outputs.skip != 'true'
-        env:
-          CONFIG_FILE: ${{ inputs.config_file || 'configs/my.config' }}
-          ENABLE_CCACHE: ${{ inputs.enable_ccache }}
+        working-directory: zwrt
         run: |
-          cp "${CONFIG_FILE}" zwrt/.config
-          if [ "${ENABLE_CCACHE}" = "true" ]; then
-            printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> zwrt/.config
-          fi
-          cd zwrt
+          set -e
+          # 与 Nattsu39/ZWRT-builder 一致：机型种子 + common 基线 + mt76 无线驱动
+          cat ../configs/my.config ../configs/common.config ../configs/wifi-mt76.config > .config
           make defconfig
+
+          # 裁剪板型上不存在的硬件 kmod（声卡/视频/CAN/无线网卡/桌面 PCIe 网卡等）
+          python3 ../scripts/prune-kmods.py \
+            --config .config \
+            --packageinfo tmp/.packageinfo \
+            --rules ../configs/kmod-exclusions.conf \
+            --report /tmp/kmod-prune-report.md
+          make defconfig
+          make prereq
+
+          # 与 Nattsu39 一致的基线断言
+          grep -q '^CONFIG_ALL_KMODS=y' .config
+          grep -q '^# CONFIG_KERNEL_DEBUG_INFO is not set' .config
+          grep -q '^CONFIG_PACKAGE_firewall4=y' .config
+          ! grep -Eq '^CONFIG_PACKAGE_firewall=[ym]$' .config
+          grep -Eq '^CONFIG_PACKAGE_kmod-mt7915e=[ym]$' .config
+          grep -Eq '^CONFIG_PACKAGE_kmod-mt7916-firmware=[ym]$' .config
+          grep -Eq '^CONFIG_PACKAGE_wpad-openssl=[ym]$' .config
+          grep -Eq '^CONFIG_PACKAGE_zte-wlan-caldata=[ym]$' .config
+          echo "[OK] 基线配置与 mt76 无线驱动校验通过"
 
       - name: Download sources
         if: steps.check_upstream.outputs.skip != 'true'
@@ -144,7 +161,8 @@ jobs:
           if [ "${ENABLE_CCACHE}" = "true" ]; then
             CCACHE_DIR="$PWD/.ccache" ccache -z || true
           fi
-          make -j"$(nproc)" || make -j1 V=s
+          # IGNORE_ERRORS=m：内置(=y)与内核失败保持致命，仅放行零散的外置 =m kmod
+          make IGNORE_ERRORS=m -j"$(nproc)" || make IGNORE_ERRORS=m -j1 V=s
           if [ "${ENABLE_CCACHE}" = "true" ]; then
             echo "===== ccache 命中率统计 ====="
             CCACHE_DIR="$PWD/.ccache" ccache -s || true
@@ -165,6 +183,6 @@ jobs:
           name: "ZWRT ${{ steps.zwrt.outputs.tag }} (G7615V2 LED fix)"
           body: |
             - Source: `fxfall/ZWRT@${{ inputs.zwrt_ref || 'next' }}` (`${{ steps.zwrt.outputs.sha }}`)
-            - Config: `${{ inputs.config_file || 'configs/my.config' }}`
+            - Config baseline: `common.config` + `wifi-mt76.config`（对齐 Nattsu39/ZWRT-builder）
             - LED fix (telecom BOM, issue #414): power=gpio1.6, wlan=gpio1.13, wps=gpio0.6
           files: release/*

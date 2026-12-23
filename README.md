@@ -1,10 +1,11 @@
 # ZWRT 云编译 · ZTE ZXHN G7615V2（电信版灯位修复）
 
 基于上游 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) `next` 分支，用 GitHub Actions
-云端编译一份 G7615V2 固件，并按上游 issue [#414](https://github.com/fxfall/ZWRT/issues/414)
-修复电信版面板灯位。
+云端编译一份 G7615V2 固件。**插件基线与 [Nattsu39/ZWRT-builder](https://github.com/Nattsu39/ZWRT-builder)
+保持一致**；本流水线相对上游 / Nattsu39 的唯一改动，是按上游 issue
+[#414](https://github.com/fxfall/ZWRT/issues/414) 修复电信版面板灯位 GPIO。
 
-## 灯位修复内容
+## 灯位修复内容（唯一差异）
 
 | 面板灯 | DTS 节点 | 修复前 GPIO | 修复后 GPIO |
 | --- | --- | --- | --- |
@@ -12,52 +13,71 @@
 | 无线 | `led-wlan` | gpio1.6 | **gpio1.13** |
 | WPS | `led-wps` | gpio0.5 | **gpio0.6** |
 
-三个灯均为 `GPIO_ACTIVE_LOW`（0 亮 / 1 灭）。WPS 保持 `default-state = "off"`，
-启动后驱动 gpio0.6 为高电平，默认熄灭。
+三个灯均为 `GPIO_ACTIVE_LOW`（0 亮 / 1 灭）。WPS 只改 IO 引脚，未加默认状态 / trigger
+等多余动作。
 
 > ⚠️ **BOM 注意**：issue 评论里存在另一批硬件，WPS 仍接 gpio0.5 且工作正常。
 > 本固件只适合 **WPS 接 gpio0.6 的电信版批次**。刷机后若 WPS 灯仍失控或无线/
 > 电源灯反了，说明你是另一批 BOM，不要在本仓库基础上继续叠加改动，应回退原厂
 > 灯位。
 
+## 配置拼装（对齐 Nattsu39/ZWRT-builder）
+
+有效 `.config` 由工作流按以下顺序拼装：
+
+```
+configs/my.config          # 机型三行 + initramfs 救砖镜像
+configs/common.config      # 防火墙4、fwupdate、ttyd、UPnP、WOL、zte-iptv、flowproxy、诊断工具等基线
+configs/wifi-mt76.config   # MT7916 开源 mt76 无线驱动（kmod-mt7915e / mt7916-firmware / wpad / caldata）
+```
+
+- `configs/common.config`、`configs/wifi-mt76.config`、`configs/kmod-exclusions.conf`
+  以及 `scripts/prune-kmods.py`、`scripts/patch-upstream.py` 取自 Nattsu39/ZWRT-builder，
+  保持与他站点发布的 `zwrt-zte_g7615v2-mt76-*.zip` 同一套包选择与裁剪规则。
+- 编译开启 `CONFIG_ALL_KMODS=y` 后，由 `prune-kmods.py` 按 `kmod-exclusions.conf`
+  裁掉板型上不存在的硬件 kmod（声卡 / 视频 / CAN / 其他无线网卡 / 桌面 PCIe 网卡等）。
+- 构建使用 `IGNORE_ERRORS=m`：内置（=y）与内核失败保持致命，仅放行零散的外置 =m kmod。
+
 ## 仓库结构
 
 ```
-my-zwrt-build/
+.
 ├── .github/workflows/build-zwrt.yml   # GitHub Actions 编译流水线
 ├── configs/
-│   └── my.config                     # 目标机型 + 内置插件选项（按需取消注释）
+│   ├── my.config                      # 机型种子（三行 + initramfs）
+│   ├── common.config                  # 编译加速与插件基线（取自 Nattsu39）
+│   ├── wifi-mt76.config               # MT7916 开源 mt76 驱动（取自 Nattsu39）
+│   └── kmod-exclusions.conf           # 无关硬件 kmod 裁剪规则（取自 Nattsu39）
 ├── scripts/
-│   └── fix_g7615v2_leds.py           # 灯位补丁脚本（节点级定位 + 校验，可重复执行）
+│   ├── fix_g7615v2_leds.py            # 灯位补丁（节点级定位 + 校验，可重复执行）
+│   ├── patch-upstream.py              # 上游兼容性补丁（取自 Nattsu39，幂等）
+│   └── prune-kmods.py                 # 无关 kmod 裁剪（取自 Nattsu39）
 └── README.md
 ```
 
-## 工作流程说明
+## 工作流程
 
 1. 检出本配置仓库；
-2. 克隆 `fxfall/ZWRT@next`（可在 Dispatch 界面改分支/SHA）；
-3. 运行 `fix_g7615v2_leds.py` 改写 DTS 三处 GPIO，并做最终校验；
-4. feeds 更新安装、`make defconfig`、`make download`、`make -j$(nproc)`；
-5. 把 `bin/targets/zte/zx279133/` 下产物打包发布到本仓库 GitHub Release。
+2. 克隆 `fxfall/ZWRT@next`（可在 Dispatch 界面改分支 / SHA）；
+3. 套用上游兼容补丁 + G7615V2 灯位补丁；
+4. feeds 更新安装、拼装 `.config`、`defconfig`、裁剪 kmod、`prereq`；
+5. `make download` 后 `make IGNORE_ERRORS=m -j` 编译；
+6. 把 `bin/targets/zte/zx279133/` 产物发布到本仓库 GitHub Release。
 
 产物一般包含：
-- `*-sysupgrade.bin`：日常升级包（已在 ZWRT 上刷机过）；
-- `*-initramfs.itb`：内存引导 / 救砖镜像（首次刷机或救砖用）。
+
+- `*-squashfs-sysupgrade.bin`：日常升级包（已在 ZWRT 上刷机过）；
+- `*-initramfs.itb`：内存引导 / 救砖镜像（首次刷机或救砖用）；
+- `*-rootfs.cpio.gz` 与 `*.manifest`、`buildinfo`。
 
 ## 使用步骤
 
-1. 把本目录内容推送到你自己的 GitHub 仓库（私有/公开均可；公开仓库 Actions 不限时）；
-2. 仓库 **Actions** 页选择 `Build ZWRT G7615V2 (LED fix)`，点 **Run workflow**；
-3. 首次编译约 45–90 分钟，完成后在仓库 Releases 下载固件；
-4. 刷机前备份原厂配置；sysupgrade 保留配置升级，救砖走 initramfs/TTL 流程。
-
-## 可调选项
-
-`configs/my.config` 里注释了常用插件（SQM、IPTV、Prism、SMB、Docker、USB 网卡等），
-取消对应注释后重新触发工作流即可。机型三行 `CONFIG_TARGET_*` 不要改动。
+1. 仓库 **Actions** 页选择 `Build ZWRT G7615V2 (LED fix)`，点 **Run workflow**；
+2. 首次编译约 45–90 分钟，完成后在仓库 Releases 下载固件；
+3. 刷机前备份原厂配置；sysupgrade 保留配置升级，救砖走 initramfs / TTL 流程。
 
 ## 上游参考
 
 - 固件源码：<https://github.com/fxfall/ZWRT>
 - 灯位问题：<https://github.com/fxfall/ZWRT/issues/414>
-- 云编译教程：<https://github.com/fxfall/ZWRT/issues/269>
+- 对齐的云编译仓库：<https://github.com/Nattsu39/ZWRT-builder>
