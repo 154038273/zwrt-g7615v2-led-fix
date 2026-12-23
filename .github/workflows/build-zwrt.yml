@@ -125,9 +125,11 @@ jobs:
           cat ../configs/my.config ../configs/common.config ../configs/wifi-mt76.config > .config
 
           # 递增版本号：计数=工作流运行号（每次 +1），哈希=上游短 SHA。
-          # 格式 r<count>-<hash>，供 luci-app-fwupdate 按计数比较新旧固件。
+          # 写入源码根目录 version 文件（scripts/getver.sh 优先读取它作为 REVISION），
+          # 不依赖默认隐藏的 VERSIONOPT 配置子菜单；格式 r<count>-<hash> 供
+          # luci-app-fwupdate 按计数比较新旧固件。
           REV="r${GITHUB_RUN_NUMBER}-${{ steps.zwrt.outputs.sha }}"
-          printf 'CONFIG_VERSION_CODE=%s\n' "$REV" >> .config
+          printf '%s\n' "$REV" > version
           echo "version_code=${REV}"
 
           make defconfig
