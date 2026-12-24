@@ -2,12 +2,13 @@
 
 基于上游 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) `next` 分支，用 GitHub Actions
 云端编译一份 G7615V2 固件。**插件基线与 [Nattsu39/ZWRT-builder](https://github.com/Nattsu39/ZWRT-builder)
-保持一致**；本流水线相对上游 / Nattsu39 的唯一改动，是按上游 issue
-[#414](https://github.com/fxfall/ZWRT/issues/414) 修复电信版面板灯位 GPIO。
+保持一致**；本流水线相对上游 / Nattsu39 的改动分两类：按上游 issue
+[#414](https://github.com/fxfall/ZWRT/issues/414) 修复电信版面板 GPIO 灯位，以及把光纤接入灯
+做成固件内置、独占控制的 sysfs PWM 服务。
 
-## 灯位修复内容（唯一差异）
+## 灯位修复内容
 
-GPIO 灯（均为 `GPIO_ACTIVE_LOW`，0 亮 / 1 灭）：
+### GPIO 灯（均为 `GPIO_ACTIVE_LOW`，0 亮 / 1 灭）
 
 | 面板灯 | DTS 节点 | 修复前 GPIO | 修复后 GPIO |
 | --- | --- | --- | --- |
@@ -15,18 +16,27 @@ GPIO 灯（均为 `GPIO_ACTIVE_LOW`，0 亮 / 1 灭）：
 | 无线 | `led-wlan` | gpio1.6 | **gpio1.13** |
 | WPS | `led-wps` | gpio0.5 | **gpio0.6** |
 
-PWM 灯（保留调光，不改 pinmux）：
+三个 GPIO 灯只改 IO 引脚，未加默认状态 / trigger 等多余动作。
 
-| 面板灯 | DTS 节点 | PWM 控制器 | 通道 / 引脚 | 说明 |
-| --- | --- | --- | --- | --- |
-| 光纤接入 | `fiber`（`pwm-leds`） | `pwm@14f10000` | **通道 3 / p0-13** | 低电平点亮（`PWM_POLARITY_INVERTED`），亮度 0–255 可调；通道 3 经 PWM sysfs 注入实测点亮 |
+### 光纤接入灯（固件内置脚本独占，不进 LED 子系统）
 
-- 三个 GPIO 灯只改 IO 引脚，未加默认状态 / trigger 等多余动作。
-- 光纤接入灯沿用 PWM 通道 3（p0-13），**不摘 pinmux、不转 GPIO**：p0-13 本就在上游
-  `pwm_pins` 组里由 PWM 控制器持有，本补丁不改动复用。通道 1 是 CPU 调压
-  `regulator-cpu`（p0-8/p0-9 组），保持原样不动。
-- 目标内核基线默认未编 `leds-pwm` 驱动，流水线在目标内核配置里开启
-  `CONFIG_LEDS_PWM=y`，否则 `pwm-leds` 节点绑不上。
+- 灯体位于 PWM 控制器 `pwm@14f10000` **通道 3**（引脚 p0-13，实测 sysfs 注入点亮；反相
+  极性，占空比拉满点亮）。**不**在 DTS 里注册 `pwm-leds` 节点，**不**开启 `leds-pwm` 驱动，
+  `/sys/class/leds/` 下不出现这颗灯，其他 trigger / 用户态都无法控制通道 3。
+- 由打进 rootfs 的 procd 服务 `zte-pon-led` 轮询 `ubus call luci.zte-pon status_json`，按三态
+  直接写 PWM sysfs：
+
+| 判据 | 灯态 |
+| --- | --- |
+| `rx_los=1`（无光 / LOS） | 灭 |
+| `rx_los=0` 且 `onu_state_num=5`（O5 Operation） | 常亮 |
+| `rx_los=0` 且其他状态（O1–O4 / O6 / O7） | 1 Hz 闪烁（亮 0.5 s / 灭 0.5 s） |
+
+- 服务文件随固件 rootfs 打包（`rootfs/usr/sbin/zte-pon-led` + `rootfs/etc/init.d/zte-pon-led`），
+  并由 base-files 覆盖层内置 `S96zte-pon-led` / `K10zte-pon-led` rc.d 软链，默认启用，重刷 /
+  恢复出厂不丢失。
+- pinmux 保持上游原样；通道 1 是 CPU 调压 `regulator-cpu`（p0-8/p0-9 组），脚本与补丁都不引用、
+  不复用它。
 
 > ⚠️ **BOM 注意**：issue 评论里存在另一批硬件，WPS 仍接 gpio0.5 且工作正常。
 > 本固件只适合 **WPS 接 gpio0.6 的电信版批次**。刷机后若 WPS 灯仍失控或无线/
@@ -39,13 +49,14 @@ PWM 灯（保留调光，不改 pinmux）：
 
 ```
 configs/my.config          # 机型三行 + initramfs 救砖镜像
-configs/common.config      # 防火墙4、fwupdate、ttyd、UPnP、WOL、zte-iptv、flowproxy、诊断工具等基线
+configs/common.config      # 防火墙4、fwupdate、ttyd、UPnP、WOL、zte-iptv/pon、flowproxy、诊断工具等基线
 configs/wifi-mt76.config   # MT7916 开源 mt76 无线驱动（kmod-mt7915e / mt7916-firmware / wpad / caldata）
 ```
 
 - `configs/common.config`、`configs/wifi-mt76.config`、`configs/kmod-exclusions.conf`
   以及 `scripts/prune-kmods.py`、`scripts/patch-upstream.py` 取自 Nattsu39/ZWRT-builder，
   保持与他站点发布的 `zwrt-zte_g7615v2-mt76-*.zip` 同一套包选择与裁剪规则。
+- `luci-app-zte-pon`（提供 `luci.zte-pon` ubus）与 `jsonfilter` 由光纤灯服务依赖，显式纳入基线。
 - 编译开启 `CONFIG_ALL_KMODS=y` 后，由 `prune-kmods.py` 按 `kmod-exclusions.conf`
   裁掉板型上不存在的硬件 kmod（声卡 / 视频 / CAN / 其他无线网卡 / 桌面 PCIe 网卡等）。
 - 构建使用 `IGNORE_ERRORS=m`：内置（=y）与内核失败保持致命，仅放行零散的外置 =m kmod。
@@ -60,8 +71,11 @@ configs/wifi-mt76.config   # MT7916 开源 mt76 无线驱动（kmod-mt7915e / mt
 │   ├── common.config                  # 编译加速与插件基线（取自 Nattsu39）
 │   ├── wifi-mt76.config               # MT7916 开源 mt76 驱动（取自 Nattsu39）
 │   └── kmod-exclusions.conf           # 无关硬件 kmod 裁剪规则（取自 Nattsu39）
+├── rootfs/                             # 打进设备 base-files 的 rootfs 覆盖层
+│   ├── etc/init.d/zte-pon-led         # procd 服务（START=96，respawn）
+│   └── usr/sbin/zte-pon-led           # 光纤灯三态 PWM 控制脚本
 ├── scripts/
-│   ├── fix_g7615v2_leds.py            # 灯位补丁（节点级定位 + 校验，可重复执行）
+│   ├── fix_g7615v2_leds.py            # DTS GPIO 灯位补丁（节点级定位 + 校验，可重复执行）
 │   ├── patch-upstream.py              # 上游兼容性补丁（取自 Nattsu39，幂等）
 │   └── prune-kmods.py                 # 无关 kmod 裁剪（取自 Nattsu39）
 └── README.md
@@ -71,10 +85,11 @@ configs/wifi-mt76.config   # MT7916 开源 mt76 无线驱动（kmod-mt7915e / mt
 
 1. 检出本配置仓库；
 2. 克隆 `fxfall/ZWRT@next`（可在 Dispatch 界面改分支 / SHA）；
-3. 套用上游兼容补丁 + G7615V2 灯位补丁；
-4. feeds 更新安装、拼装 `.config`、`defconfig`、裁剪 kmod、`prereq`；
-5. `make download` 后 `make IGNORE_ERRORS=m -j` 编译；
-6. 把 `bin/targets/zte/zx279133/` 产物发布到本仓库 GitHub Release。
+3. 套用上游兼容补丁 + G7615V2 GPIO 灯位补丁；
+4. 把 `rootfs/` 覆盖层拷入 `target/linux/zte/zx279133/base-files/`，建立 rc.d 软链；
+5. feeds 更新安装、拼装 `.config`、`defconfig`、裁剪 kmod、`prereq`；
+6. `make download` 后 `make IGNORE_ERRORS=m -j` 编译；
+7. 把 `bin/targets/zte/zx279133/` 产物发布到本仓库 GitHub Release。
 
 产物一般包含：
 

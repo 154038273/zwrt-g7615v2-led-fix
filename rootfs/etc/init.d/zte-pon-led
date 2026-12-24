@@ -1,0 +1,15 @@
+#!/bin/sh /etc/rc.common
+# procd service for the fiber access lamp (see /usr/sbin/zte-pon-led).
+# Enabled by default: the base-files overlay ships S96zte-pon-led /
+# K10zte-pon-led rc.d symlinks, so the service starts after the PON stack.
+START=96
+STOP=10
+USE_PROCD=1
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /usr/sbin/zte-pon-led
+	procd_set_param respawn 3600 5 0
+	procd_set_param stdout 1
+	procd_close_instance
+}

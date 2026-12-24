@@ -10,20 +10,17 @@ Fix ZTE ZXHN G7615V2 front-panel LEDs for the China Telecom BOM (upstream issue 
   led-wlan    无线           gpio1.6        gpio1.13
   led-wps     WPS            gpio0.5        gpio0.6
 
-2. pwm-leds node for the "fiber access" lamp:
-   It sits on PWM controller pwm@14f10000 channel 3 on pad p0-13 (verified by
-   PWM sysfs injection). Channel 1 is the CPU regulator-cpu rail on the
-   p0-8/p0-9 group and must NOT be touched. Pinmux is left untouched: p0-13
-   stays in the pwm_pins group owned by the PWM controller; the channel is only
-   registered as an LED through the LED subsystem, so PWM dimming (0..255
-   brightness) is kept.
-
-   The leds-pwm driver itself is enabled by patch-upstream.py in the target
-   kernel config (CONFIG_LEDS_PWM=y); this script only lays out the DTS node.
+2. The "fiber access" lamp is NOT registered into the LED subsystem. It sits on
+   PWM controller pwm@14f10000 channel 3 on pad p0-13 (verified by PWM sysfs
+   injection), is active-low (inversed polarity), and is driven exclusively by
+   the built-in sysfs service baked into the rootfs overlay
+   (`rootfs/usr/sbin/zte-pon-led` + `rootfs/etc/init.d/zte-pon-led`). The DTS
+   leaves pinmux untouched; no pwm-leds node, no leds-pwm driver, no other
+   trigger / userspace can control this channel. Channel 1 stays owned by the
+   CPU regulator-cpu rail on the p0-8/p0-9 group and is never referenced here.
 
 The script is idempotent: node-aware gpio rewrites, verifies the expected old
-GPIO before replacing, aborts loudly if the DTS layout no longer matches, and
-inserts the pwm-leds sibling only once.
+GPIO before replacing, and aborts loudly if the DTS layout no longer matches.
 
 Usage:
     python3 fix_g7615v2_leds.py [dts_path]
@@ -54,23 +51,6 @@ FIXES = {
     ),
 }
 
-PWM_HDR_INCLUDE = "#include <dt-bindings/pwm/pwm.h>"
-
-# Sibling of the existing `leds { compatible = "gpio-leds"; }` node.
-PWM_LEDS_NODE = """\
-\tpwm-leds {
-\t\tcompatible = "pwm-leds";
-
-\t\tfiber {
-\t\t\tcolor = <LED_COLOR_ID_GREEN>;
-\t\t\tfunction = "fiber";
-\t\t\tpwms = <&pwm 3 1000000 PWM_POLARITY_INVERTED>;
-\t\t\tmax-brightness = <255>;
-\t\t\tdefault-state = "on";
-\t\t};
-\t};
-"""
-
 
 def fix_node(text: str, anchor: str, old: str, new: str) -> str:
     # Match the node block: anchor { ... \n\t\t};
@@ -95,32 +75,6 @@ def fix_node(text: str, anchor: str, old: str, new: str) -> str:
     return text[: m.start("body")] + body2 + text[m.end("body") :]
 
 
-def ensure_pwm_include(text: str) -> str:
-    if "dt-bindings/pwm/pwm.h" in text:
-        return text
-    anchor = "#include <dt-bindings/leds/common.h>"
-    if anchor not in text:
-        sys.exit("[led-fix] cannot locate leds/common.h include to add pwm.h")
-    return text.replace(anchor, anchor + "\n" + PWM_HDR_INCLUDE, 1)
-
-
-def add_pwm_leds_node(text: str) -> str:
-    if 'compatible = "pwm-leds"' in text:
-        return text  # already added
-
-    # Locate the gpio-leds node, then insert the pwm-leds sibling after its close.
-    m = re.search(
-        r"\tleds \{\n\t\tcompatible = \"gpio-leds\";.*?\n\t\};",
-        text,
-        re.S,
-    )
-    if not m:
-        sys.exit("[led-fix] gpio-leds node not found; cannot insert pwm-leds sibling")
-
-    block = PWM_LEDS_NODE.rstrip("\n")
-    return text[: m.end()] + "\n\n" + block + text[m.end() :]
-
-
 def main() -> None:
     dts = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_DTS)
     if not dts.is_file():
@@ -129,13 +83,11 @@ def main() -> None:
     text = dts.read_text(encoding="utf-8")
     for anchor, (old, new) in FIXES.items():
         text = fix_node(text, anchor, old, new)
-    text = ensure_pwm_include(text)
-    text = add_pwm_leds_node(text)
 
     dts.write_text(text, encoding="utf-8")
     print(f"[led-fix] LEDs patched in {dts}")
 
-    # Final sanity check: re-read and assert the new mapping + pwm-leds node.
+    # Final sanity check: re-read and assert the new GPIO mapping.
     text = dts.read_text(encoding="utf-8")
     expected = {
         "led_power: led-power": "<&gpio1 6 GPIO_ACTIVE_LOW>",
@@ -149,19 +101,13 @@ def main() -> None:
         if not m or f"gpios = {gpio};" not in m.group(1):
             sys.exit(f"[led-fix] verification failed for {anchor}: {gpio}")
 
-    if "dt-bindings/pwm/pwm.h" not in text:
-        sys.exit("[led-fix] verification failed: pwm.h include missing")
-    if 'compatible = "pwm-leds"' not in text:
-        sys.exit("[led-fix] verification failed: pwm-leds node missing")
-    if "function = \"fiber\"" not in text:
-        sys.exit("[led-fix] verification failed: fiber LED function missing")
-    if "<&pwm 3 1000000 PWM_POLARITY_INVERTED>" not in text:
-        sys.exit("[led-fix] verification failed: fiber PWM channel 3 mapping missing")
-    # Note: PWM channel 1 belongs to regulator-cpu (defined in the zx279133
-    # .dtsi, not this board DTS); this script never references or repurposes it.
+    # The fiber lamp must NOT appear as an LED node in the DTS: it is owned
+    # exclusively by the rootfs sysfs service.
+    if 'compatible = "pwm-leds"' in text or "function = \"fiber\"" in text:
+        sys.exit("[led-fix] verification failed: legacy pwm-leds/fiber node still present")
 
-    print("[led-fix] verification OK: power=gpio1.6, wlan=gpio1.13, wps=gpio0.6, "
-          "fiber=pwm3/p0-13 (pwm-leds, regulator-cpu channel 1 untouched)")
+    print("[led-fix] verification OK: power=gpio1.6, wlan=gpio1.13, wps=gpio0.6; "
+          "fiber lamp owned by rootfs PWM service (pwm3/p0-13, regulator-cpu channel 1 untouched)")
 
 
 if __name__ == "__main__":
