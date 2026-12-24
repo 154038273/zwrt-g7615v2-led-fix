@@ -202,5 +202,5 @@ jobs:
             - Source: `fxfall/ZWRT@${{ inputs.zwrt_ref || 'next' }}` (`${{ steps.zwrt.outputs.sha }}`)
             - Config baseline: `common.config` + `wifi-mt76.config`（对齐 Nattsu39/ZWRT-builder）
             - LED fix (telecom BOM, issue #414): power=gpio1.6, wlan=gpio1.13, wps=gpio0.6
-            - Fiber access lamp: pwm-leds on PWM channel 3 / pad p0-12 (PWM_POLARITY_INVERTED, dimming 0-255); p0-8/p0-9 stay fttr_i2c; regulator-cpu channel 1 untouched; CONFIG_LEDS_PWM=y
+            - Fiber access lamp: pwm-leds on PWM channel 3 / pad p0-13 (PWM_POLARITY_INVERTED, dimming 0-255); pinmux untouched; regulator-cpu channel 1 untouched; CONFIG_LEDS_PWM=y
           files: release/*
