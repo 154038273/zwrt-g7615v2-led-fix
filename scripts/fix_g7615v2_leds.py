@@ -12,9 +12,10 @@ Fix ZTE ZXHN G7615V2 front-panel LEDs for the China Telecom BOM (upstream issue 
 
 2. pwm-leds node for the "fiber access" lamp:
    It sits on PWM controller pwm@14f10000 channel 3 (channel 1 is the CPU
-   regulator-cpu rail and must NOT be touched). Pinmux is left untouched: the
-   pad stays owned by the PWM controller; the channel is only registered as an
-   LED through the LED subsystem, so PWM dimming (0..255 brightness) is kept.
+   regulator-cpu rail and must NOT be touched). The fiber pad p0-12 is added
+   to the pwm_pins group; p0-8/p0-9 stay released to fttr_i2c. The pad keeps
+   its PWM mux (no GPIO repurpose): the channel is only registered as an LED
+   through the LED subsystem, so PWM dimming (0..255 brightness) is kept.
 
    The leds-pwm driver itself is enabled by patch-upstream.py in the target
    kernel config (CONFIG_LEDS_PWM=y); this script only lays out the DTS node.
@@ -102,6 +103,25 @@ def ensure_pwm_include(text: str) -> str:
     return text.replace(anchor, anchor + "\n" + PWM_HDR_INCLUDE, 1)
 
 
+def ensure_pwm_pins_pad(text: str) -> str:
+    # Keep the fiber LED pad p0-12 inside the PWM pin group alongside the CPU
+    # rail pad p0-13; p0-8/p0-9 remain released to fttr_i2c. Only the pad list
+    # is touched, no other pinmux change.
+    m = re.search(
+        r"(?P<head>&pwm_pins \{\s*\n\t+pins = )(?P<list>[^;]+)(?P<tail>;)",
+        text,
+    )
+    if not m:
+        sys.exit("[led-fix] &pwm_pins node not found; cannot keep fiber pad in PWM group")
+    pins = re.findall(r'"p0-\d+"', m.group("list"))
+    if '"p0-12"' in pins:
+        return text  # fiber pad already in the PWM group
+    if '"p0-13"' not in pins:
+        sys.exit(f"[led-fix] unexpected pwm_pins list {pins}; expected p0-13")
+    new_list = '"p0-12", "p0-13"'
+    return text[: m.start("list")] + new_list + text[m.end("list") :]
+
+
 def add_pwm_leds_node(text: str) -> str:
     if 'compatible = "pwm-leds"' in text:
         return text  # already added
@@ -128,6 +148,7 @@ def main() -> None:
     for anchor, (old, new) in FIXES.items():
         text = fix_node(text, anchor, old, new)
     text = ensure_pwm_include(text)
+    text = ensure_pwm_pins_pad(text)
     text = add_pwm_leds_node(text)
 
     dts.write_text(text, encoding="utf-8")
@@ -147,6 +168,9 @@ def main() -> None:
         if not m or f"gpios = {gpio};" not in m.group(1):
             sys.exit(f"[led-fix] verification failed for {anchor}: {gpio}")
 
+    m_pins = re.search(r"&pwm_pins \{\s*\n\t+pins = [^;]+;", text)
+    if not m_pins or '"p0-12"' not in m_pins.group(0):
+        sys.exit("[led-fix] verification failed: fiber pad p0-12 not in pwm_pins")
     if "dt-bindings/pwm/pwm.h" not in text:
         sys.exit("[led-fix] verification failed: pwm.h include missing")
     if 'compatible = "pwm-leds"' not in text:
@@ -159,7 +183,7 @@ def main() -> None:
     # .dtsi, not this board DTS); this script never references or repurposes it.
 
     print("[led-fix] verification OK: power=gpio1.6, wlan=gpio1.13, wps=gpio0.6, "
-          "fiber=pwm3 (pwm-leds, regulator-cpu channel 1 untouched)")
+          "fiber=pwm3/p0-12 (pwm-leds, regulator-cpu channel 1 untouched)")
 
 
 if __name__ == "__main__":
