@@ -7,14 +7,25 @@
 
 ## 灯位修复内容（唯一差异）
 
+GPIO 灯（均为 `GPIO_ACTIVE_LOW`，0 亮 / 1 灭）：
+
 | 面板灯 | DTS 节点 | 修复前 GPIO | 修复后 GPIO |
 | --- | --- | --- | --- |
 | 电源 | `led_power` | gpio1.13 | **gpio1.6** |
 | 无线 | `led-wlan` | gpio1.6 | **gpio1.13** |
 | WPS | `led-wps` | gpio0.5 | **gpio0.6** |
 
-三个灯均为 `GPIO_ACTIVE_LOW`（0 亮 / 1 灭）。WPS 只改 IO 引脚，未加默认状态 / trigger
-等多余动作。
+PWM 灯（保留调光，不改 pinmux）：
+
+| 面板灯 | DTS 节点 | PWM 控制器 | 通道 | 说明 |
+| --- | --- | --- | --- | --- |
+| 光纤接入 | `fiber`（`pwm-leds`） | `pwm@14f10000` | **3** | 低电平点亮（`PWM_POLARITY_INVERTED`），亮度 0–255 可调 |
+
+- 三个 GPIO 灯只改 IO 引脚，未加默认状态 / trigger 等多余动作。
+- 光纤接入灯沿用 PWM 通道 3，**不摘 pinmux**，引脚仍由 PWM 控制器持有；通道 1 是
+  CPU 调压 `regulator-cpu`，保持原样不动。
+- 目标内核基线默认未编 `leds-pwm` 驱动，流水线在目标内核配置里开启
+  `CONFIG_LEDS_PWM=y`，否则 `pwm-leds` 节点绑不上。
 
 > ⚠️ **BOM 注意**：issue 评论里存在另一批硬件，WPS 仍接 gpio0.5 且工作正常。
 > 本固件只适合 **WPS 接 gpio0.6 的电信版批次**。刷机后若 WPS 灯仍失控或无线/
