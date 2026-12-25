@@ -1,26 +1,20 @@
 #!/usr/bin/env python3
 """
-Fix ZTE ZXHN G7615V2 front-panel LEDs for the China Telecom BOM (upstream issue #414).
+ZTE ZXHN G7615V2 front-panel LED overlay for the China Telecom BOM.
 
-1. gpio-leds GPIO remap (GPIO_ACTIVE_LOW, 0=on, 1=off):
+This repo carries only ONE retained delta over upstream fxfall/ZWRT:
 
-  node        physical lamp   old DTS GPIO   new GPIO
+  node        physical lamp   upstream GPIO   our GPIO
   ----------  -------------  -------------  ------------
-  led_power   电源           gpio1.13       gpio1.6
-  led-wlan    无线           gpio1.6        gpio1.13
   led-wps     WPS            gpio0.5        gpio0.6
 
-2. The "fiber access" lamp is NOT registered into the LED subsystem. It sits on
-   PWM controller pwm@14f10000 channel 3 on pad p0-13 (verified by PWM sysfs
-   injection), is active-low (inversed polarity), and is driven exclusively by
-   the built-in sysfs service baked into the rootfs overlay
-   (`rootfs/usr/sbin/zte-pon-led` + `rootfs/etc/init.d/zte-pon-led`). The DTS
-   leaves pinmux untouched; no pwm-leds node, no leds-pwm driver, no other
-   trigger / userspace can control this channel. Channel 1 stays owned by the
-   CPU regulator-cpu rail on the p0-8/p0-9 group and is never referenced here.
+The power / WLAN / broadband / FTTR lamp mapping and the runtime status
+LED services (zte-pon-led / zte-wlan-led / zte-internet-led) follow
+upstream PR #583 and are NOT maintained here. Do not re-add them.
 
-The script is idempotent: node-aware gpio rewrites, verifies the expected old
-GPIO before replacing, and aborts loudly if the DTS layout no longer matches.
+The script is idempotent: node-aware gpio rewrite, verifies the expected
+old GPIO before replacing, and aborts loudly if the DTS layout no longer
+matches.
 
 Usage:
     python3 fix_g7615v2_leds.py [dts_path]
@@ -37,14 +31,6 @@ DEFAULT_DTS = (
 
 # node label anchor -> (expected old gpio expression, new gpio expression)
 FIXES = {
-    "led_power: led-power": (
-        "<&gpio1 13 GPIO_ACTIVE_LOW>",
-        "<&gpio1 6 GPIO_ACTIVE_LOW>",
-    ),
-    "led-wlan": (
-        "<&gpio1 6 GPIO_ACTIVE_LOW>",
-        "<&gpio1 13 GPIO_ACTIVE_LOW>",
-    ),
     "led-wps": (
         "<&gpio0 5 GPIO_ACTIVE_LOW>",
         "<&gpio0 6 GPIO_ACTIVE_LOW>",
@@ -87,11 +73,9 @@ def main() -> None:
     dts.write_text(text, encoding="utf-8")
     print(f"[led-fix] LEDs patched in {dts}")
 
-    # Final sanity check: re-read and assert the new GPIO mapping.
+    # Final sanity check: re-read and assert the retained wps GPIO.
     text = dts.read_text(encoding="utf-8")
     expected = {
-        "led_power: led-power": "<&gpio1 6 GPIO_ACTIVE_LOW>",
-        "led-wlan": "<&gpio1 13 GPIO_ACTIVE_LOW>",
         "led-wps": "<&gpio0 6 GPIO_ACTIVE_LOW>",
     }
     for anchor, gpio in expected.items():
@@ -101,13 +85,7 @@ def main() -> None:
         if not m or f"gpios = {gpio};" not in m.group(1):
             sys.exit(f"[led-fix] verification failed for {anchor}: {gpio}")
 
-    # The fiber lamp must NOT appear as an LED node in the DTS: it is owned
-    # exclusively by the rootfs sysfs service.
-    if 'compatible = "pwm-leds"' in text or "function = \"fiber\"" in text:
-        sys.exit("[led-fix] verification failed: legacy pwm-leds/fiber node still present")
-
-    print("[led-fix] verification OK: power=gpio1.6, wlan=gpio1.13, wps=gpio0.6; "
-          "fiber lamp owned by rootfs PWM service (pwm3/p0-13, regulator-cpu channel 1 untouched)")
+    print("[led-fix] verification OK: wps=gpio0.6; other lamps/services follow upstream PR #583")
 
 
 if __name__ == "__main__":

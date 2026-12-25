@@ -7,9 +7,9 @@ Current patches:
      (e.g. `root.squashfs+pkg=<hash>` under CONFIG_TARGET_PER_DEVICE_ROOTFS=y,
      used by `Build/ubinize-rootfs-tar` for ZTE ZXHN G7615).
 
-The fiber access lamp is handled by the rootfs overlay service (see
-scripts/fix_g7615v2_leds.py), so the target kernel config keeps its baseline
-`# CONFIG_LEDS_PWM is not set`; no LED-driver flip is applied here.
+No LED-driver flip is applied here: the only retained LED delta is the WPS
+gpio rewrite in scripts/fix_g7615v2_leds.py; other lamps and runtime LED
+services follow upstream PR #583.
 """
 
 from __future__ import annotations
