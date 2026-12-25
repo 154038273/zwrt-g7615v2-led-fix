@@ -201,5 +201,5 @@ jobs:
           body: |
             - Source: `fxfall/ZWRT@${{ inputs.zwrt_ref || 'next' }}` (`${{ steps.zwrt.outputs.sha }}`)
             - Config baseline: `common.config` + `wifi-mt76.config`（对齐 Nattsu39/ZWRT-builder）
-            - Retained LED delta (telecom BOM, issue #414 / PR #583): wps=gpio0.6; power / WLAN / broadband / FTTR lamps and the runtime LED services follow upstream
+            - Retained LED delta: wps=gpio0.6 (telecom BOM, issue #414); power / WLAN / broadband / FTTR lamps and the native LED drivers follow upstream fxfall/ZWRT next
           files: release/*

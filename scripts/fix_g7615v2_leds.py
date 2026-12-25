@@ -8,10 +8,10 @@ This repo carries only ONE retained delta over upstream fxfall/ZWRT:
   ----------  -------------  -------------  ------------
   led-wps     WPS            gpio0.5        gpio0.6
 
-The power / WLAN / broadband / FTTR lamp mapping and the runtime status
-LED services (zte-pon-led / zte-wlan-led / zte-internet-led) follow the
-upstream fxfall/ZWRT `next` branch and are NOT maintained here. Do not
-re-add them.
+The power / WLAN / broadband / FTTR lamp mapping and the runtime LED
+drivers follow the upstream fxfall/ZWRT `next` branch and are NOT
+maintained here. Do not re-add a shell polling daemon, do not rename
+`led-pon`, and do not remove the native `phy0tpt` trigger.
 
 The script is idempotent: node-aware gpio rewrite, verifies the expected
 old GPIO before replacing, and aborts loudly if the DTS layout no longer
