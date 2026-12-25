@@ -9,7 +9,7 @@ Current patches:
 
 No LED-driver flip is applied here: the only retained LED delta is the WPS
 gpio rewrite in scripts/fix_g7615v2_leds.py; other lamps and runtime LED
-services follow upstream PR #583.
+services follow upstream fxfall/ZWRT `next`.
 """
 
 from __future__ import annotations

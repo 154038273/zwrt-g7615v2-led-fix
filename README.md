@@ -14,16 +14,16 @@
 
 只改 WPS 这一个 IO 引脚，未加默认状态 / trigger 等多余动作；电源、无线、宽带、光下联
 （FTTR）灯位以及 `zte-pon-led` / `zte-wlan-led` / `zte-internet-led` 三个运行时灯效
-服务均由上游 PR [#583](https://github.com/fxfall/ZWRT/pull/583) 维护，本仓库不再自带
-副本。
+服务全部跟随上游 fxfall/ZWRT 的 `next` 分支，本仓库不再自带副本。当前上游待合入的灯位/
+服务改动见 PR [#583](https://github.com/fxfall/ZWRT/pull/583)，仅供参考，不绑定。
 
 > ⚠️ **BOM 注意**：issue 评论里存在另一批硬件，WPS 仍接 gpio0.5 且工作正常。
 > 本固件只适合 **WPS 接 gpio0.6 的电信版批次**。刷机后若 WPS 灯仍失控，说明你是另一批
 > BOM，不要在本仓库基础上继续叠加改动，应回退原厂灯位。
 
-> ⚠️ **过渡说明**：PR #583 合并进 `next` 之前，`next` 上既没有上游这套灯位/服务，
-> 本仓库也不再自带电源/无线/光纤灯的旧版本。过渡期不要在未合并 #583 的情况下重编；
-> 已刷出的现有固件继续沿用此前打包的版本，#583 合并后再重新出包即可。
+> ⚠️ **过渡说明**：上游 `next` 尚未同步这套灯位/服务之前，本仓库也不再自带电源/无线/
+> 光纤灯的旧版本。等上游 fxfall/ZWRT `next` 同步合入后再重新编译；现有已刷固件继续沿用
+> 此前打包的版本。
 
 ## 配置拼装（对齐 Nattsu39/ZWRT-builder）
 
@@ -94,5 +94,5 @@ configs/wifi-mt76.config   # MT7916 开源 mt76 无线驱动（kmod-mt7915e / mt
 
 - 固件源码：<https://github.com/fxfall/ZWRT>
 - 灯位问题：<https://github.com/fxfall/ZWRT/issues/414>
-- 上游灯位 + 运行时服务 PR：<https://github.com/fxfall/ZWRT/pull/583>
+- 上游待合入的灯位 + 运行时服务（参考）：<https://github.com/fxfall/ZWRT/pull/583>
 - 对齐的云编译仓库：<https://github.com/Nattsu39/ZWRT-builder>

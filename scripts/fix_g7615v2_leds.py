@@ -9,8 +9,9 @@ This repo carries only ONE retained delta over upstream fxfall/ZWRT:
   led-wps     WPS            gpio0.5        gpio0.6
 
 The power / WLAN / broadband / FTTR lamp mapping and the runtime status
-LED services (zte-pon-led / zte-wlan-led / zte-internet-led) follow
-upstream PR #583 and are NOT maintained here. Do not re-add them.
+LED services (zte-pon-led / zte-wlan-led / zte-internet-led) follow the
+upstream fxfall/ZWRT `next` branch and are NOT maintained here. Do not
+re-add them.
 
 The script is idempotent: node-aware gpio rewrite, verifies the expected
 old GPIO before replacing, and aborts loudly if the DTS layout no longer
@@ -85,7 +86,7 @@ def main() -> None:
         if not m or f"gpios = {gpio};" not in m.group(1):
             sys.exit(f"[led-fix] verification failed for {anchor}: {gpio}")
 
-    print("[led-fix] verification OK: wps=gpio0.6; other lamps/services follow upstream PR #583")
+    print("[led-fix] verification OK: wps=gpio0.6; other lamps/services follow upstream fxfall/ZWRT next")
 
 
 if __name__ == "__main__":
