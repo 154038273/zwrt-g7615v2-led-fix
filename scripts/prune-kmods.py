@@ -249,7 +249,15 @@ def main() -> int:
     for kc in args.keep_config:
         extra_keep_pkgs.update(parse_keep_config(Path(kc)))
 
-    allowlisted_pkgs = {pkg for pkg in enabled_pkgs if matches_any(pkg, keep_globs)}
+    # Explicit pkg: exclusion rules win over the keep: glob allowlist: a wildcard
+    # keep (e.g. kmod-zte-*) can still protect platform drivers while a specific
+    # listed package (e.g. the upstream ASoC TDM sound kmod the sealed ONU does
+    # not need) is deliberately pruned.
+    allowlisted_pkgs = {
+        pkg
+        for pkg in enabled_pkgs
+        if matches_any(pkg, keep_globs) and matches_any(pkg, pkg_globs) is None
+    }
     protected_roots = builtin_pkgs | (default_pkgs & enabled_pkgs) | (extra_keep_pkgs & enabled_pkgs) | allowlisted_pkgs
     protected = transitive_deps(protected_roots, pkg_meta, provides_map, enabled_pkgs)
 
