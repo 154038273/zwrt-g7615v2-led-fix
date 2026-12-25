@@ -1,22 +1,31 @@
-# ZWRT 云编译 · ZTE ZXHN G7615V2（电信版 WPS 灯位补丁）
+# ZWRT 云编译 · ZTE ZXHN G7615V2（三灯映射验证固件）
 
 基于上游 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) `next` 分支，用 GitHub Actions
 云端编译一份 G7615V2 固件。**插件基线与 [Nattsu39/ZWRT-builder](https://github.com/Nattsu39/ZWRT-builder)
-保持一致**。本仓库相对上游只保留一处灯位增量，其余面板灯位与运行时灯效全部跟随上游。
+保持一致**。本仓库在叠加三灯映射覆盖层用于真机验证；电源 / 无线灯位与运行时灯效仍跟随上游。
 
-## 保留的灯位增量
+## 本仓库叠加的灯位映射（真机实测 vid=77）
 
-### GPIO 灯（`GPIO_ACTIVE_LOW`，0 亮 / 1 灭）
+### 面板灯（GPIO 灯 `GPIO_ACTIVE_LOW`；光纤灯走 PWM）
 
-| 面板灯 | DTS 节点 | 上游 GPIO | 本仓库 GPIO |
+| 面板灯 | 走线 | DTS 节点 / 角色 | 接管进程 |
 | --- | --- | --- | --- |
-| WPS | `led-wps` | gpio0.5 | **gpio0.6** |
+| 宽带灯 | gpio1.12 | `led-net` / `net` | `zte-pond` net 角色（业务就绪常亮） |
+| 光纤接入灯 | PWM 通道 3（p0-13） | `led-pon` / `pon`，标准 `pwm-leds` | `zte-pond` pon 角色（无光熄灭 / 注册中 2Hz 闪 / O5 常亮） |
+| 光信号红灯 | gpio1.11 | `led-los` / `los` | `zte-pond` los 角色 |
+| WPS | gpio0.6 | `led-wps` | 原生 LED 子系统 |
 
-只替换 `led-wps` 的 `gpios` 行，节点里的 `color` / `function` / `default-state` /
-`trigger` 等属性原样保留。其余灯位、默认状态、trigger 与运行时驱动全部沿用上游
-`next`：电源 / 无线 / 宽带 / 光下联灯由上游 DTS 与原生 `zte-pond`、`netdev` / `phy0tpt`
-等 trigger 驱动。本仓库**不**另加 shell 轮询守护进程，**不**改写 `led-pon` 节点名，
-**不**移除无线灯的 `phy0tpt` 原生触发。
+覆盖层脚本 `scripts/fix_g7615v2_lamps.py` 幂等执行：
+
+1. 把上游误标成 `led-pon`/`pon` 的 gpio1.12 节点改名为 `led-net`/`net`；
+2. 新增标准 `pwm-leds` `led-pon` 节点挂到 PWM 通道 3（period 1 000 000 ns，
+   `PWM_POLARITY_INVERTED`——真机 `duty=period` 点亮，读回 inversed）；
+3. 保留 WPS `gpio0.5 → gpio0.6`；
+4. 使能 `CONFIG_LEDS_PWM=y`。
+
+其余灯位、默认状态、trigger 与运行时驱动沿用上游 `next`：电源 / 无线灯由上游 DTS 与原生
+`zte-pond`、`netdev` / `phy0tpt` 等 trigger 驱动。本仓库**不**另加 shell 轮询守护进程，
+**不**裸写 `pwmchip0/pwm3`，**不**移除无线灯的 `phy0tpt` 原生触发。
 
 ## 上游评审结论（PR #583 已关闭）
 
@@ -26,19 +35,16 @@
 | DTS 新增 `led-fttr`（`<&zx279201 1 GPIO_ACTIVE_LOW>`） | 已合入 `next`（`a42384d`） | 与 `zte-fttrd` 原生 `green:fttr` 控制闭环 | 直接继承 |
 | 7 个 shell 轮询服务（`zte-pon/wlan/internet-led` + `98-zte-status-led`） | 未合入 | 硬编码 `board_name`；1–3s 高频轮询 ubus；与原生 `zte-pond` / `phy0tpt` 冲突；绕过 `leds-pwm` 裸写 `pwmchip0/pwm3` | 不保留、不再提交同类脚本 |
 | 电源 / 无线 `gpio1.6` ↔ `gpio1.13` 对调并删除 `phy0tpt` | 未合入 | 存在 `#86` 与 `#180/#414` 批次 BOM 分歧，单向翻转会破坏 `#86` 批次；且会移除内核原生无线触发 | 不做对调，保留上游映射与 `phy0tpt` |
-| `led-pon` 改名 `led-internet` | 未合入 | 当前 DTS 未定义 `pwm-leds` 的 `:pon` 节点，改名会使 `zte-pond` 失去 PON 灯原生接管 | 不改名，保留 `led-pon` |
+| `led-pon` 改名 `led-internet` | 未合入 | 当前 DTS 未定义 `pwm-leds` 的 `:pon` 节点，改名会使 `zte-pond` 失去 PON 灯原生接管 | 验证固件：先新增 `pwm-leds` `:pon`（pwm3），再把 gpio1.12 改 `:net` |
 
-> 合规方向（后续若要再向上游提）：若确认光纤接入灯固定接在 `pwm3`，应在 DTS 用标准
-> `leds-pwm` 定义 `:pon` 节点，交给 `zte-pond` 原生接管，而不是用 shell 守护脚本裸写
-> PWM 通道。
+> 合规方向：用标准 `pwm-leds` 定义 `:pon` 节点交给 `zte-pond` 原生接管，而不是 shell 守护脚本裸写
+> PWM 通道——本仓库验证固件即按此落地；待上游 `next` 合入后，本覆盖层可整体回退为只留 WPS。
 
 > ⚠️ **BOM 注意**：issue 评论里存在另一批硬件，WPS 仍接 gpio0.5 且工作正常。
 > 本固件只适合 **WPS 接 gpio0.6 的电信版批次**。刷机后若 WPS 灯仍失控，说明你是另一批
 > BOM，不要在本仓库基础上继续叠加改动，应回退原厂灯位。
 
-> ⚠️ **过渡说明**：上游 `next` 已合入 `led-fttr` 与 mfd 方向位；电源 / 无线对调、
-> `led-pon` 改名、shell 轮询服务因批次分歧或红线未合入，本仓库均不跟进。现有已刷固件
-> 继续沿用此前打包的版本，等上游 `next` 有新的相关改动后再重新编译。
+> ⚠️ **过渡说明**：上游 `next` 已合入 `led-fttr` 与 mfd 方向位；电源 / 无线对调、shell 轮询服务因批次分歧或红线未合入，本仓库均不跟进。本覆盖层用于在真机上验证 pwm-leds 光纤灯 + net 宽带灯映射；待上游 `next` 合入对应 DTS 后，把本脚本里的 pon/net 叠加移除，只保留 WPS。
 
 ## 配置拼装（对齐 Nattsu39/ZWRT-builder）
 
@@ -70,7 +76,7 @@ configs/wifi-mt76.config   # MT7916 开源 mt76 无线驱动（kmod-mt7915e / mt
 │   ├── wifi-mt76.config               # MT7916 开源 mt76 驱动（取自 Nattsu39）
 │   └── kmod-exclusions.conf           # 无关硬件 kmod 裁剪规则（取自 Nattsu39）
 ├── scripts/
-│   ├── fix_g7615v2_leds.py            # DTS WPS 灯位补丁（节点级定位 + 校验，可重复执行）
+│   ├── fix_g7615v2_lamps.py            # DTS 三灯映射 + LEDS_PWM 配置（节点级定位 + 校验，可重复执行）
 │   ├── patch-upstream.py              # 上游兼容性补丁（取自 Nattsu39，幂等）
 │   └── prune-kmods.py                 # 无关 kmod 裁剪（取自 Nattsu39）
 └── README.md
@@ -80,7 +86,7 @@ configs/wifi-mt76.config   # MT7916 开源 mt76 无线驱动（kmod-mt7915e / mt
 
 1. 检出本配置仓库；
 2. 克隆 `fxfall/ZWRT@next`（可在 Dispatch 界面改分支 / SHA）；
-3. 套用上游兼容补丁 + G7615V2 WPS 灯位补丁；
+3. 套用上游兼容补丁 + G7615V2 三灯映射补丁；
 4. feeds 更新安装、拼装 `.config`、`defconfig`、裁剪 kmod、`prereq`；
 5. `make download` 后 `make IGNORE_ERRORS=m -j` 编译；
 6. 把 `bin/targets/zte/zx279133/` 产物发布到本仓库 GitHub Release。

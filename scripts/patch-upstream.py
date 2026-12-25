@@ -7,9 +7,9 @@ Current patches:
      (e.g. `root.squashfs+pkg=<hash>` under CONFIG_TARGET_PER_DEVICE_ROOTFS=y,
      used by `Build/ubinize-rootfs-tar` for ZTE ZXHN G7615).
 
-No LED-driver flip is applied here: the only retained LED delta is the WPS
-gpio rewrite in scripts/fix_g7615v2_leds.py; other lamps and runtime LED
-services follow upstream fxfall/ZWRT `next`.
+No LED mapping is applied here: the front-panel lamp overlay is in
+scripts/fix_g7615v2_lamps.py; other lamps and runtime LED services follow
+upstream fxfall/ZWRT `next`.
 """
 
 from __future__ import annotations

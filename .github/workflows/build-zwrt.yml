@@ -103,11 +103,10 @@ jobs:
         run: |
           python3 "${{ github.workspace }}/scripts/patch-upstream.py" zwrt
 
-      - name: Apply G7615V2 telecom-bom LED fix
+      - name: Apply G7615V2 front-panel lamp mapping
         if: steps.check_upstream.outputs.skip != 'true'
         run: |
-          DTS="zwrt/target/linux/zte/files/arch/arm64/boot/dts/zte/zx279133-zte-g7615v2.dts"
-          python3 "${{ github.workspace }}/scripts/fix_g7615v2_leds.py" "$DTS"
+          python3 "${{ github.workspace }}/scripts/fix_g7615v2_lamps.py" zwrt
 
       - name: Update & install feeds
         if: steps.check_upstream.outputs.skip != 'true'
@@ -201,5 +200,5 @@ jobs:
           body: |
             - Source: `fxfall/ZWRT@${{ inputs.zwrt_ref || 'next' }}` (`${{ steps.zwrt.outputs.sha }}`)
             - Config baseline: `common.config` + `wifi-mt76.config`（对齐 Nattsu39/ZWRT-builder）
-            - Retained LED delta: wps=gpio0.6 (telecom BOM, issue #414); power / WLAN / broadband / FTTR lamps and the native LED drivers follow upstream fxfall/ZWRT next
+            - Lamp mapping: net=gpio1.12 (宽带灯), pon=pwm3/p0-13 (光纤接入灯, pwm-leds INVERTED), los=gpio1.11, wps=gpio0.6; zte-pond drives pon/net/los natively. Power/WLAN gpios and phy0tpt follow upstream fxfall/ZWRT next.
           files: release/*
