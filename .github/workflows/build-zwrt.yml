@@ -200,5 +200,5 @@ jobs:
           body: |
             - Source: `fxfall/ZWRT@${{ inputs.zwrt_ref || 'next' }}` (`${{ steps.zwrt.outputs.sha }}`)
             - Config baseline: `common.config` + `wifi-mt76.config`（对齐 Nattsu39/ZWRT-builder）
-            - Lamp mapping: net=gpio1.12 (宽带灯), pon=pwm3/p0-13 (光纤接入灯, pwm-leds INVERTED), los=gpio1.11, wps=gpio0.6; zte-pond drives pon/net/los natively. Power/WLAN gpios and phy0tpt follow upstream fxfall/ZWRT next.
+            - Lamp mapping (real-machine IO): power=gpio1.6, wlan=gpio1.13 (phy0tpt), net=gpio1.12 (宽带灯), pon=pwm3/p0-13 (光纤接入灯, pwm-leds INVERTED), los=gpio1.11, wps=gpio0.6; zte-pond drives pon/net/los natively.
           files: release/*

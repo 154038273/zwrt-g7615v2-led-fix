@@ -10,22 +10,28 @@ Real-machine verified mapping (vid=77, this ONT):
   宽带灯       gpio1.12        led-net  / net    zte-pond net role
   光纤接入灯   PWM ch.3 p0-13  led-pon  / pon    zte-pond pon role
   光信号红灯   gpio1.11        led-los  / los    zte-pond los role
+  电源灯       gpio1.6         led-power        LED subsystem (boot/upgrade)
+  WLAN 灯      gpio1.13        led-wlan         phy0tpt native trigger
   WPS         gpio0.6         led-wps          native LED subsystem
 
-Upstream next still labels gpio1.12 as `led-pon`/`pon` (mislabeled) and does
-not register the fiber lamp on PWM channel 3. This overlay:
+Upstream next still labels gpio1.12 as `led-pon`/`pon` (mislabeled), does
+not register the fiber lamp on PWM channel 3, and ships the power/wlan GPIO
+assignment of the other BOM batch. This overlay:
 
   1. Renames the gpio1.12 node led-pon -> led-net, function "pon" -> "net".
   2. Adds a standard pwm-leds `led-pon` on PWM channel 3 (period 1 000 000 ns,
      PWM_POLARITY_INVERTED: on the real board duty = period lights the lamp).
      zte-pond then drives it natively through the "pon" role: off with no
      optical signal, blinking while registering, solid in O5.
-  3. Keeps the WPS gpio0.5 -> gpio0.6 delta.
-  4. Enables CONFIG_LEDS_PWM in the target kernel config.
+  3. Swaps the power/wlan GPIOs for this BOM batch: power gpio1.13 -> gpio1.6,
+     wlan gpio1.6 -> gpio1.13; the wlan node keeps its phy0tpt trigger.
+  4. Keeps the WPS gpio0.5 -> gpio0.6 delta.
+  5. Enables CONFIG_LEDS_PWM in the target kernel config.
 
-It deliberately does NOT: swap power/wlan gpio1.6<->1.13, remove the native
-phy0tpt trigger, or ship a shell polling daemon that writes the PWM chip
-directly.
+Note: the power/wlan swap is specific to this ONT's BOM batch (upstream keeps
+the opposite assignment to stay compatible with the other recorded batch).
+This overlay ships a shell polling daemon? No. It does not remove phy0tpt and
+does not write the PWM chip directly from userspace.
 
 The script is idempotent and aborts loudly if the upstream DTS layout no
 longer matches.
@@ -71,6 +77,24 @@ PWM_LEDS_BLOCK = """\t/*
 """
 
 
+def _fix_node_gpio(text: str, anchor: str, old: str, new: str) -> str:
+    """Replace the gpios line inside one node block; node-aware and idempotent."""
+    pat = re.compile(
+        r"(?P<head>" + re.escape(anchor) + r"\s*\{)(?P<body>.*?)(\n\t\t\};)",
+        re.S,
+    )
+    m = pat.search(text)
+    if not m:
+        sys.exit(f"[led-fix] node not found: {anchor!r}")
+    body = m.group("body")
+    if new in body:
+        return text  # already fixed
+    if old not in body:
+        sys.exit(f"[led-fix] {anchor}: expected {old} not in node")
+    body2 = body.replace(old, new, 1)
+    return text[: m.start("body")] + body2 + text[m.end("body") :]
+
+
 def patch_dts(text: str) -> str:
     # 1. pwm.h include (idempotent).
     if PWM_HEADER not in text:
@@ -112,7 +136,17 @@ def patch_dts(text: str) -> str:
             sys.exit("[led-fix] led-wps gpio0.5 not found in DTS")
         text = text.replace(wps_old, wps_new, 1)
 
-    # 4. Insert the pwm-leds node right before reserved-memory (idempotent).
+    # 4. power/wlan swap for this BOM batch; wlan keeps its phy0tpt trigger.
+    text = _fix_node_gpio(
+        text, "led_power: led-power",
+        "<&gpio1 13 GPIO_ACTIVE_LOW>", "<&gpio1 6 GPIO_ACTIVE_LOW>",
+    )
+    text = _fix_node_gpio(
+        text, "led-wlan",
+        "<&gpio1 6 GPIO_ACTIVE_LOW>", "<&gpio1 13 GPIO_ACTIVE_LOW>",
+    )
+
+    # 5. Insert the pwm-leds node right before reserved-memory (idempotent).
     if "pwm-leds {" not in text:
         anchor = "\treserved-memory {"
         if anchor not in text:
@@ -132,6 +166,15 @@ def patch_config(text: str) -> str:
     return text.replace(off, on, 1)
 
 
+def _node_body(text: str, anchor: str) -> str:
+    m = re.search(
+        re.escape(anchor) + r"\s*\{(.*?)(\n\t\t\};)", text, re.S
+    )
+    if not m:
+        sys.exit(f"[led-fix] verification: node not found {anchor}")
+    return m.group(1)
+
+
 def verify(text: str) -> None:
     checks = {
         "led-net gpio1.12": 'led-net' in text and '<&gpio1 12 GPIO_ACTIVE_LOW>' in text,
@@ -140,6 +183,11 @@ def verify(text: str) -> None:
         "wps gpio0.6": '<&gpio0 6 GPIO_ACTIVE_LOW>' in text,
         "pwm.h include": PWM_HEADER in text,
     }
+    power = _node_body(text, "led_power: led-power")
+    wlan = _node_body(text, "led-wlan")
+    checks["power gpio1.6"] = '<&gpio1 6 GPIO_ACTIVE_LOW>' in power
+    checks["wlan gpio1.13"] = '<&gpio1 13 GPIO_ACTIVE_LOW>' in wlan
+    checks["wlan keeps phy0tpt"] = 'linux,default-trigger = "phy0tpt"' in wlan
     for label, ok in checks.items():
         if not ok:
             sys.exit(f"[led-fix] verification failed: {label}")
@@ -165,7 +213,7 @@ def main() -> int:
     cfg_text = patch_config(cfg.read_text(encoding="utf-8"))
     cfg.write_text(cfg_text, encoding="utf-8")
 
-    print("[led-fix] OK: net=gpio1.12, pon=pwm3 (inverted), los=gpio1.11, wps=gpio0.6; CONFIG_LEDS_PWM=y")
+    print("[led-fix] OK: power=gpio1.6, wlan=gpio1.13(phy0tpt), net=gpio1.12, pon=pwm3 (inverted), los=gpio1.11, wps=gpio0.6; CONFIG_LEDS_PWM=y")
     return 0
 
 

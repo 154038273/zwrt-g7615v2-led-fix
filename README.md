@@ -1,8 +1,8 @@
-# ZWRT 云编译 · ZTE ZXHN G7615V2（三灯映射验证固件）
+# ZWRT 云编译 · ZTE ZXHN G7615V2（本机灯位映射验证固件）
 
 基于上游 [fxfall/ZWRT](https://github.com/fxfall/ZWRT) `next` 分支，用 GitHub Actions
 云端编译一份 G7615V2 固件。**插件基线与 [Nattsu39/ZWRT-builder](https://github.com/Nattsu39/ZWRT-builder)
-保持一致**。本仓库在叠加三灯映射覆盖层用于真机验证；电源 / 无线灯位与运行时灯效仍跟随上游。
+保持一致**。本仓库叠加本机 BOM 灯位映射覆盖层用于真机验证；其余灯位与运行时灯效跟随上游。
 
 ## 本仓库叠加的灯位映射（真机实测 vid=77）
 
@@ -10,6 +10,8 @@
 
 | 面板灯 | 走线 | DTS 节点 / 角色 | 接管进程 |
 | --- | --- | --- | --- |
+| 电源灯 | gpio1.6 | `led-power` | 原生 LED 子系统（boot/upgrade） |
+| WLAN 灯 | gpio1.13 | `led-wlan` | 原生 `phy0tpt` 触发 |
 | 宽带灯 | gpio1.12 | `led-net` / `net` | `zte-pond` net 角色（业务就绪常亮） |
 | 光纤接入灯 | PWM 通道 3（p0-13） | `led-pon` / `pon`，标准 `pwm-leds` | `zte-pond` pon 角色（无光熄灭 / 注册中 2Hz 闪 / O5 常亮） |
 | 光信号红灯 | gpio1.11 | `led-los` / `los` | `zte-pond` los 角色 |
@@ -20,12 +22,13 @@
 1. 把上游误标成 `led-pon`/`pon` 的 gpio1.12 节点改名为 `led-net`/`net`；
 2. 新增标准 `pwm-leds` `led-pon` 节点挂到 PWM 通道 3（period 1 000 000 ns，
    `PWM_POLARITY_INVERTED`——真机 `duty=period` 点亮，读回 inversed）；
-3. 保留 WPS `gpio0.5 → gpio0.6`；
-4. 使能 `CONFIG_LEDS_PWM=y`。
+3. 按本机 BOM 批次互换电源 / WLAN GPIO：电源 `gpio1.13→gpio1.6`、WLAN `gpio1.6→gpio1.13`，
+   WLAN 节点保留 `phy0tpt` 原生触发；
+4. 保留 WPS `gpio0.5 → gpio0.6`；
+5. 使能 `CONFIG_LEDS_PWM=y`。
 
-其余灯位、默认状态、trigger 与运行时驱动沿用上游 `next`：电源 / 无线灯由上游 DTS 与原生
-`zte-pond`、`netdev` / `phy0tpt` 等 trigger 驱动。本仓库**不**另加 shell 轮询守护进程，
-**不**裸写 `pwmchip0/pwm3`，**不**移除无线灯的 `phy0tpt` 原生触发。
+本仓库**不**另加 shell 轮询守护进程，**不**裸写 `pwmchip0/pwm3`，**不**移除无线灯的
+`phy0tpt` 原生触发。
 
 ## 上游评审结论（PR #583 已关闭）
 
@@ -34,17 +37,19 @@
 | ZX279201 GPIO 方向位（`0x38` 高半字，`DIR_SHIFT=16`） | 已合入 `next`（`a42384d`） | 与 `zte,gpio-init`（`0x00ff00ff`）语义交叉印证，`zx279201.o` 零告警 | 直接继承，不重复打补丁 |
 | DTS 新增 `led-fttr`（`<&zx279201 1 GPIO_ACTIVE_LOW>`） | 已合入 `next`（`a42384d`） | 与 `zte-fttrd` 原生 `green:fttr` 控制闭环 | 直接继承 |
 | 7 个 shell 轮询服务（`zte-pon/wlan/internet-led` + `98-zte-status-led`） | 未合入 | 硬编码 `board_name`；1–3s 高频轮询 ubus；与原生 `zte-pond` / `phy0tpt` 冲突；绕过 `leds-pwm` 裸写 `pwmchip0/pwm3` | 不保留、不再提交同类脚本 |
-| 电源 / 无线 `gpio1.6` ↔ `gpio1.13` 对调并删除 `phy0tpt` | 未合入 | 存在 `#86` 与 `#180/#414` 批次 BOM 分歧，单向翻转会破坏 `#86` 批次；且会移除内核原生无线触发 | 不做对调，保留上游映射与 `phy0tpt` |
+| 电源 / 无线 `gpio1.6` ↔ `gpio1.13` 对调并删除 `phy0tpt` | 未合入 | 存在 `#86` 与 `#180/#414` 批次 BOM 分歧，单向翻转会破坏 `#86` 批次；且会移除内核原生无线触发 | 本固件按本机批次对调电源/WLAN GPIO（power=1.6、wlan=1.13），但**保留** `phy0tpt`；此对调不进上游 PR |
 | `led-pon` 改名 `led-internet` | 未合入 | 当前 DTS 未定义 `pwm-leds` 的 `:pon` 节点，改名会使 `zte-pond` 失去 PON 灯原生接管 | 验证固件：先新增 `pwm-leds` `:pon`（pwm3），再把 gpio1.12 改 `:net` |
 
 > 合规方向：用标准 `pwm-leds` 定义 `:pon` 节点交给 `zte-pond` 原生接管，而不是 shell 守护脚本裸写
 > PWM 通道——本仓库验证固件即按此落地；待上游 `next` 合入后，本覆盖层可整体回退为只留 WPS。
 
-> ⚠️ **BOM 注意**：issue 评论里存在另一批硬件，WPS 仍接 gpio0.5 且工作正常。
-> 本固件只适合 **WPS 接 gpio0.6 的电信版批次**。刷机后若 WPS 灯仍失控，说明你是另一批
-> BOM，不要在本仓库基础上继续叠加改动，应回退原厂灯位。
+> ⚠️ **BOM 注意**：上游存在两批硬件，电源 / WLAN 互换方向、WPS GPIO（gpio0.5 vs gpio0.6）
+> 都可能不同。本固件只适合 **本机这一批**：power=gpio1.6、wlan=gpio1.13、wps=gpio0.6。
+> 刷机后若某颗灯失控，说明是另一批 BOM，不要在本仓库基础上继续叠加改动，应回退原厂灯位。
 
-> ⚠️ **过渡说明**：上游 `next` 已合入 `led-fttr` 与 mfd 方向位；电源 / 无线对调、shell 轮询服务因批次分歧或红线未合入，本仓库均不跟进。本覆盖层用于在真机上验证 pwm-leds 光纤灯 + net 宽带灯映射；待上游 `next` 合入对应 DTS 后，把本脚本里的 pon/net 叠加移除，只保留 WPS。
+> ⚠️ **过渡说明**：上游 `next` 已合入 `led-fttr` 与 mfd 方向位；shell 轮询服务因红线未合入，本仓库不跟进。
+> 电源/WLAN 对调与 WPS 增量是本机 BOM 专用，**不**进上游 PR；pwm-leds 光纤灯 + net 宽带灯映射待上游
+> `next` 合入对应 DTS 后，把脚本里的 pon/net 叠加移除，只保留本机必要的 GPIO 增量。
 
 ## 配置拼装（对齐 Nattsu39/ZWRT-builder）
 
