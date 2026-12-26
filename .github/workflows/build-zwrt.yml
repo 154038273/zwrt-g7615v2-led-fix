@@ -44,7 +44,7 @@ jobs:
           set -e
           # 列出本工作流所有未结束（in_progress / queued）的运行并排除自身；
           # 只要还有别的在跑，本次就跳过：不排队等待、也不取消旧任务。
-          OTHER=$(gh api "repos/${{ github.repository }}/actions/workflows/${{ github.workflow }}/runs?per_page=50" \
+          OTHER=$(gh api "repos/${{ github.repository }}/actions/workflows/build-zwrt.yml/runs?per_page=50" \
             --jq '[.workflow_runs[] | select(.id != ($ENV.SELF_RUN_ID|tonumber))
                    | select(.status == "in_progress" or .status == "queued")] | length')
           OTHER=${OTHER:-0}
