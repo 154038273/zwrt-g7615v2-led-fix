@@ -46,6 +46,18 @@
   首次启动缓存为空时按熄灭处理。
 - 包依赖与链接仅加 `+libubox +libubus`，`zte-pond` 链接 `-lubox -lubus`。
 
+### 面板按键（`scripts/patch_g7615v2_keys.py`）
+
+真机实测两个实体键（active-low，空闲高、按下拉低；串口逐脚只读探针定位）：
+
+| 面板键 | 全局 GPIO | gpiochip/line | linux,code | 派发脚本 |
+| --- | --- | --- | --- | --- |
+| WPS 键 | GPIO512 | gpio0 line0 | `KEY_WPS_BUTTON` | `/etc/rc.button/wps` → `/etc/rc.wps/*`（hostapd `wps_start`） |
+| 无线开关 | GPIO542 | gpio1 line14 | `KEY_RFKILL` | 原生 `/etc/rc.button/rfkill` 翻转 WiFi 开/关 |
+
+- 按键只注册为 gpio-keys 输入设备，动作走系统自带的 `rc.button` 热插拔链路，**不新增守护进程 / 轮询**。
+- 无线开关用 `KEY_RFKILL` 直接命中固件原生的 `rfkill` 翻转脚本；上游 base-files 不带 `wlan` 动作脚本，`KEY_WLAN` 在本固件上没有对应处理器，故不采用。
+
 本仓库**不**另加 shell 轮询守护进程，**不**裸写 `pwmchip0/pwm3`，**不**移除无线灯的
 `phy0tpt` 原生触发。
 
@@ -102,6 +114,7 @@ configs/wifi-mt76.config   # MT7916 开源 mt76 无线驱动（kmod-mt7915e / mt
 ├── scripts/
 │   ├── fix_g7615v2_lamps.py            # DTS 三灯映射 + LEDS_PWM 配置（节点级定位 + 校验，可重复执行）
 │   ├── patch_pon_wan_net_led.py        # net 灯改由 zte-pond 读 WAN 拨号状态三态驱动（方案 A）
+│   ├── patch_g7615v2_keys.py           # 绑定 WPS 键 gpio0.0 / 无线开关 gpio1.14(KEY_RFKILL)，直连原生 rfkill 翻转
 │   ├── patch-upstream.py              # 上游兼容性补丁（取自 Nattsu39，幂等）
 │   └── prune-kmods.py                 # 无关 kmod 裁剪（取自 Nattsu39）
 └── README.md

@@ -113,6 +113,11 @@ jobs:
         run: |
           python3 "${{ github.workspace }}/scripts/patch_pon_wan_net_led.py" zwrt
 
+      - name: Apply G7615V2 front-panel keys (WPS / rfkill switch)
+        if: steps.check_upstream.outputs.skip != 'true'
+        run: |
+          python3 "${{ github.workspace }}/scripts/patch_g7615v2_keys.py" zwrt
+
       - name: Update & install feeds
         if: steps.check_upstream.outputs.skip != 'true'
         working-directory: zwrt
