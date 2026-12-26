@@ -18,6 +18,13 @@ on:
 permissions:
   contents: write
 
+# 同一时间只允许一个编译任务在跑：新触发的任务排队等待，
+# 不会与正在进行的编译并行（cancel-in-progress: false）。
+# 若希望新任务直接取消旧任务，可改为 true。
+concurrency:
+  group: zwrt-g7615v2-build
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-24.04
