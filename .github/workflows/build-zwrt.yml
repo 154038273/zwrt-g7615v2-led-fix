@@ -166,6 +166,11 @@ jobs:
         run: |
           python3 "${{ github.workspace }}/scripts/patch_g7615v2_keys.py" zwrt
 
+      - name: Hook G7615V2 WPS session LED feedback
+        if: steps.check_upstream.outputs.skip != 'true'
+        run: |
+          python3 "${{ github.workspace }}/scripts/patch_g7615v2_wps_led.py" zwrt
+
       - name: Seed G7615V2 WLAN lamp factory default (2G netdev)
         if: steps.check_upstream.outputs.skip != 'true'
         run: |
