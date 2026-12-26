@@ -108,6 +108,11 @@ jobs:
         run: |
           python3 "${{ github.workspace }}/scripts/fix_g7615v2_lamps.py" zwrt
 
+      - name: Apply WAN-state net LED source (zte-pond)
+        if: steps.check_upstream.outputs.skip != 'true'
+        run: |
+          python3 "${{ github.workspace }}/scripts/patch_pon_wan_net_led.py" zwrt
+
       - name: Update & install feeds
         if: steps.check_upstream.outputs.skip != 'true'
         working-directory: zwrt

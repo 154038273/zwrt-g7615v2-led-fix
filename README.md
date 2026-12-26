@@ -12,7 +12,7 @@
 | --- | --- | --- | --- |
 | 电源灯 | gpio1.6 | `led-power` | 原生 LED 子系统（boot/upgrade） |
 | WLAN 灯 | gpio1.13 | `led-wlan` | 原生 `phy0tpt` 触发 |
-| 宽带灯 | gpio1.12 | `led-net` / `net` | `zte-pond` net 角色（业务就绪常亮） |
+| 宽带灯 | gpio1.12 | `led-net` / `net` | `zte-pond` net 角色，按 WAN 拨号三态（未拨熄灭 / 拨号中闪 / 成功常亮） |
 | 光纤接入灯 | PWM 通道 3（p0-13） | `led-pon` / `pon`，标准 `pwm-leds` | `zte-pond` pon 角色（无光熄灭 / 注册中 2Hz 闪 / O5 常亮） |
 | 光信号红灯 | gpio1.11 | `led-los` / `los` | `zte-pond` los 角色 |
 | WPS | gpio0.6 | `led-wps` | 原生 LED 子系统 |
@@ -26,6 +26,25 @@
    WLAN 节点保留 `phy0tpt` 原生触发；
 4. 保留 WPS `gpio0.5 → gpio0.6`；
 5. 使能 `CONFIG_LEDS_PWM=y`。
+
+### 宽带灯按 WAN 拨号状态驱动（方案 A，`scripts/patch_pon_wan_net_led.py`）
+
+原生 `zte-pond` 原本只看 PON 业务就绪标志决定 net 灯；本机 ONT 由本机 `pppoe-wan`
+直接拨号，因此把 net 灯判据改为读本机 netifd 的 `network.interface.wan` 状态，三态：
+
+| WAN 状态（`ubus call network.interface.wan status`） | net 灯 |
+| --- | --- |
+| `up=false`、`pending=false`（未拨号 / 掉线） | 熄灭（0） |
+| `pending=true` 拨号中，或 `up=true` 还没拿到 IPv4 | 闪烁（1，250/250 ms） |
+| `up=true` 且 `ipv4-address` 非空（拨号成功） | 常亮（2） |
+
+- 仍是**同一个原生 `zte-pond` 守护进程**在查，复用它现有的 1 s LED 轮询节奏与既有
+  LED 下发路径；**不新增第二个守护进程、不写 shell 轮询、不裸写 PWM**。
+- 开关在 `/etc/config/pon`：`option net_led 'wan'`（本机）；`option net_led 'pon'`
+  回到上游“按 PON 业务就绪”默认。代码内部默认 `pon`，上游默认行为不变。
+- ubus 对象临时不可用 / 接口查不到时，保留上一次缓存状态，避免灯在瞬断时乱跳；
+  首次启动缓存为空时按熄灭处理。
+- 包依赖与链接仅加 `+libubox +libubus`，`zte-pond` 链接 `-lubox -lubus`。
 
 本仓库**不**另加 shell 轮询守护进程，**不**裸写 `pwmchip0/pwm3`，**不**移除无线灯的
 `phy0tpt` 原生触发。
@@ -82,6 +101,7 @@ configs/wifi-mt76.config   # MT7916 开源 mt76 无线驱动（kmod-mt7915e / mt
 │   └── kmod-exclusions.conf           # 无关硬件 kmod 裁剪规则（取自 Nattsu39）
 ├── scripts/
 │   ├── fix_g7615v2_lamps.py            # DTS 三灯映射 + LEDS_PWM 配置（节点级定位 + 校验，可重复执行）
+│   ├── patch_pon_wan_net_led.py        # net 灯改由 zte-pond 读 WAN 拨号状态三态驱动（方案 A）
 │   ├── patch-upstream.py              # 上游兼容性补丁（取自 Nattsu39，幂等）
 │   └── prune-kmods.py                 # 无关 kmod 裁剪（取自 Nattsu39）
 └── README.md
@@ -91,7 +111,7 @@ configs/wifi-mt76.config   # MT7916 开源 mt76 无线驱动（kmod-mt7915e / mt
 
 1. 检出本配置仓库；
 2. 克隆 `fxfall/ZWRT@next`（可在 Dispatch 界面改分支 / SHA）；
-3. 套用上游兼容补丁 + G7615V2 三灯映射补丁；
+3. 套用上游兼容补丁 + G7615V2 三灯映射补丁 + net 灯 WAN 状态源补丁；
 4. feeds 更新安装、拼装 `.config`、`defconfig`、裁剪 kmod、`prereq`；
 5. `make download` 后 `make IGNORE_ERRORS=m -j` 编译；
 6. 把 `bin/targets/zte/zx279133/` 产物发布到本仓库 GitHub Release。
