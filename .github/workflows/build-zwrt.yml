@@ -264,7 +264,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.zwrt.outputs.tag }}
-          name: "ZWRT ${{ steps.zwrt.outputs.tag }} (G7615V2 LED fix)"
+          name: "ZWRT G7615V2 灯位修复（${{ steps.zwrt.outputs.tag }}）"
           body: |
             - 源码：`fxfall/ZWRT@${{ inputs.zwrt_ref || 'next' }}`（`${{ steps.zwrt.outputs.sha }}`）
             - 配置基线：`common.config` + `wifi-mt76.config`（对齐 Nattsu39/ZWRT-builder）
