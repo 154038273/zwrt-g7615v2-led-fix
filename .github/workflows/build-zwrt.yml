@@ -86,6 +86,25 @@ jobs:
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
           echo "tag=zwrt-${DATE}-${SHA}" >> "$GITHUB_OUTPUT"
 
+      - name: Sync fork mirror (next/master) from upstream
+        if: steps.check_upstream.outputs.skip != 'true'
+        env:
+          FORK_SYNC_TOKEN: ${{ secrets.FORK_SYNC_TOKEN }}
+        run: |
+          set -e
+          if [ -z "${FORK_SYNC_TOKEN}" ]; then
+            echo "::warning::FORK_SYNC_TOKEN secret 未配置，跳过 fork 镜像同步"
+            exit 0
+          fi
+          FORK="https://x-access-token:${FORK_SYNC_TOKEN}@github.com/154038273/ZWRT.git"
+          # next/master 作为上游镜像直接覆盖；fork 上的独立补丁分支
+          # g7615v2/pwm-pon-led 不在此推送范围内，不会被改动。
+          git -C zwrt push --force "$FORK" HEAD:next \
+            || echo "::warning::next 推送失败，跳过该分支同步"
+          git fetch --quiet --depth 1 https://github.com/fxfall/ZWRT.git master:upstream-master
+          git push --force "$FORK" upstream-master:master \
+            || echo "::warning::master 推送失败，跳过该分支同步"
+
       - name: Restore ccache & dl cache
         if: steps.check_upstream.outputs.skip != 'true' && inputs.enable_ccache
         uses: actions/cache@v4

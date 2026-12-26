@@ -144,6 +144,13 @@ configs/wifi-mt76.config   # MT7916 开源 mt76 无线驱动（kmod-mt7915e / mt
 5. `make download` 后 `make IGNORE_ERRORS=m -j` 编译；
 6. 把 `bin/targets/zte/zx279133/` 产物发布到本仓库 GitHub Release。
 
+### Fork 镜像同步（`154038273/ZWRT`）
+
+定时/手动编译且上游有变动时，工作流把上游 `next`、`master` 镜像强推到 fork
+`154038273/ZWRT`（next/master 为纯上游镜像；fork 上的补丁分支
+`g7615v2/pwm-pon-led` 不在推送范围内，不会被覆盖）。跨仓库推送用仓库 secret
+`FORK_SYNC_TOKEN`（需 `repo` 写权限）；secret 缺失时该步仅告警跳过，不影响编译。
+
 产物一般包含：
 
 - `*-squashfs-sysupgrade.bin`：日常升级包（已在 ZWRT 上刷机过）；
