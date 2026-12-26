@@ -69,7 +69,10 @@ PWM_LEDS_BLOCK = """\t/*
 \t\t\tcolor = <LED_COLOR_ID_GREEN>;
 \t\t\tfunction = "pon";
 \t\t\tpwms = <&pwm 3 1000000 PWM_POLARITY_INVERTED>;
-\t\t\tmax-brightness = <255>;
+\t\t\t/* zte-pond drives this as a binary on/off GPIO-style LED and writes
+\t\t\t * brightness 0/1; max-brightness=1 makes "on" a full-duty cycle
+\t\t\t * (max=255 would leave on=1 at only a 1/255 duty, i.e. dim). */
+\t\t\tmax-brightness = <1>;
 \t\t\tdefault-state = "off";
 \t\t};
 \t};
@@ -180,6 +183,7 @@ def verify(text: str) -> None:
         "led-net gpio1.12": 'led-net' in text and '<&gpio1 12 GPIO_ACTIVE_LOW>' in text,
         "net role": 'function = "net"' in text,
         "pwm-leds pon node": "pwm-leds {" in text and '<&pwm 3 1000000 PWM_POLARITY_INVERTED>' in text,
+        "pon max-brightness=1": 'max-brightness = <1>;' in text,
         "wps gpio0.6": '<&gpio0 6 GPIO_ACTIVE_LOW>' in text,
         "pwm.h include": PWM_HEADER in text,
     }
