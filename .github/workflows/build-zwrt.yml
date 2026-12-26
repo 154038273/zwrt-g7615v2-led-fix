@@ -266,29 +266,29 @@ jobs:
           tag_name: ${{ steps.zwrt.outputs.tag }}
           name: "ZWRT ${{ steps.zwrt.outputs.tag }} (G7615V2 LED fix)"
           body: |
-            - Source: `fxfall/ZWRT@${{ inputs.zwrt_ref || 'next' }}` (`${{ steps.zwrt.outputs.sha }}`)
-            - Config baseline: `common.config` + `wifi-mt76.config`（对齐 Nattsu39/ZWRT-builder）
-            - Overlay on upstream:
-              - Broadband LED `green:net` (gpio1.12) driven by `zte-pond` from the WAN dial state: off when disconnected, blinking while dialing, solid once IPv4 is up. Reuses the native daemon — no extra process, no polling, no raw PWM write.
-              - Panel keys via the native `rc.button` chain: WPS gpio0.0/KEY_WPS_BUTTON, WLAN switch gpio1.14/KEY_RFKILL.
-              - WLAN LED factory default: netdev `phy0-ap0` (2.4G) `link tx rx`; LuCI-editable, falls back to the DTS-native `phy0tpt` trigger if removed.
-            - Real-machine LED mapping (GPIO_ACTIVE_LOW: 0=on, 1=off):
+            - 源码：`fxfall/ZWRT@${{ inputs.zwrt_ref || 'next' }}`（`${{ steps.zwrt.outputs.sha }}`）
+            - 配置基线：`common.config` + `wifi-mt76.config`（对齐 Nattsu39/ZWRT-builder）
+            - 在原版基础上叠加的改动：
+              - 宽带灯 `green:net`（gpio1.12）由 `zte-pond` 按 WAN 拨号状态驱动：未连接熄灭、拨号中闪烁、拿到 IPv4 后常亮；复用原生守护进程，不新增进程、不写轮询、不裸写 PWM。
+              - 面板按键走原生 `rc.button` 链路：WPS 键 gpio0.0/KEY_WPS_BUTTON，无线开关 gpio1.14/KEY_RFKILL。
+              - WLAN 灯出厂默认 netdev `phy0-ap0`（2.4G）`link tx rx`；LuCI 可改可删，删除后回退 DTS 原生 `phy0tpt` 触发。
+            - 实测灯位对照（GPIO_ACTIVE_LOW：0=亮，1=灭）：
 
-            | Panel | GPIO | abs | sysfs | Role |
+            | 面板灯位 | GPIO | 绝对值 | sysfs 名 | 角色 |
             |---|---|---|---|---|
-            | Power | gpio1.6 | 534 | green:power | boot/upgrade |
-            | WLAN | gpio1.13 | 541 | green:wlan | phy0-ap0 netdev |
-            | Broadband | gpio1.12 | 540 | green:net | zte-pond net |
-            | Fiber | PWM3/p0-13 | — | green:pon | zte-pond pon (pwm-leds, inverted) |
-            | LOS | gpio1.11 | 539 | red:los | zte-pond los |
-            | WPS | gpio0.6 | 518 | green:wps | LED subsystem |
-            | Phone | gpio1.10 | 538 | green:phone | zte-pond |
-            | USB | gpio0.13 | 525 | green:usb | LED subsystem |
-            | LAN1 / 2.5G | gpio4.2 | 578 | green:lan1 | netdev |
+            | 电源 | gpio1.6 | 534 | green:power | 启动/升级 |
+            | 无线（WLAN） | gpio1.13 | 541 | green:wlan | phy0-ap0 netdev |
+            | 宽带 | gpio1.12 | 540 | green:net | zte-pond net |
+            | 光纤接入 | PWM3/p0-13 | — | green:pon | zte-pond pon（pwm-leds，反相） |
+            | 光信号 | gpio1.11 | 539 | red:los | zte-pond los |
+            | WPS | gpio0.6 | 518 | green:wps | LED 子系统 |
+            | 电话 | gpio1.10 | 538 | green:phone | zte-pond |
+            | 存储（USB） | gpio0.13 | 525 | green:usb | LED 子系统 |
+            | 2.5G 口 | gpio4.2 | 578 | green:lan1 | netdev |
             | iTV | gpio4.3 | 579 | green:lan2 | netdev |
-            | LAN3 | gpio4.4 | 580 | green:lan3 | netdev |
-            | LAN4 | gpio4.5 | 581 | green:lan4 | netdev |
-            | FTTR | zx279201 line1 | 583 | green:fttr | zte-fttrd (upstream) |
+            | 千兆口 3 | gpio4.4 | 580 | green:lan3 | netdev |
+            | 千兆口 4 | gpio4.5 | 581 | green:lan4 | netdev |
+            | 下联光（FTTR） | zx279201 line1 | 583 | green:fttr | zte-fttrd（上游继承） |
 
-            Fiber lamp: off with no optical signal, blinking while registering, solid on O5.
+            光纤接入灯：无光熄灭、注册中闪烁、O5 常亮。
           files: release/*
