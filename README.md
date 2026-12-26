@@ -11,7 +11,7 @@
 | 面板灯 | 走线 | DTS 节点 / 角色 | 接管进程 |
 | --- | --- | --- | --- |
 | 电源灯 | gpio1.6 | `led-power` | 原生 LED 子系统（boot/upgrade） |
-| WLAN 灯 | gpio1.13 | `led-wlan` | 原生 `phy0tpt` 触发 |
+| WLAN 灯 | gpio1.13 | `led-wlan` | 出厂默认 netdev `phy0-ap0`（2G, link tx rx）；DTS `phy0tpt` 兜底 |
 | 宽带灯 | gpio1.12 | `led-net` / `net` | `zte-pond` net 角色，按 WAN 拨号三态（未拨熄灭 / 拨号中闪 / 成功常亮） |
 | 光纤接入灯 | PWM 通道 3（p0-13） | `led-pon` / `pon`，标准 `pwm-leds` | `zte-pond` pon 角色（无光熄灭 / 注册中 2Hz 闪 / O5 常亮） |
 | 光信号红灯 | gpio1.11 | `led-los` / `los` | `zte-pond` los 角色 |
@@ -57,6 +57,20 @@
 
 - 按键只注册为 gpio-keys 输入设备，动作走系统自带的 `rc.button` 热插拔链路，**不新增守护进程 / 轮询**。
 - 无线开关用 `KEY_RFKILL` 直接命中固件原生的 `rfkill` 翻转脚本；上游 base-files 不带 `wlan` 动作脚本，`KEY_WLAN` 在本固件上没有对应处理器，故不采用。
+
+### WLAN 灯出厂默认段（2G netdev，`scripts/patch_g7615v2_wlan_led.py`）
+
+不改 DTS 原生触发，仿照 LAN1–4 把 WLAN 灯作为出厂默认段写进 `/etc/config/system`，刷机/恢复出厂后默认加载，Web 里可改可删：
+
+| 项 | 值 |
+| --- | --- |
+| sysfs | `green:wlan` |
+| trigger | `netdev` |
+| dev | `phy0-ap0`（2.4G AP；一颗灯只绑一个 netdev，不写 5G） |
+| mode | `link tx rx` |
+
+- 走既有 `99-zte-leds-sync` 的 `add_netdev_led` 种子路径；该助手对已绑定 `green:wlan` 的段去重，不会覆盖 Web 已有的配置。
+- 删掉这段后，开机回退到 DTS 的 `phy0tpt`；不新增守护进程 / 轮询。
 
 本仓库**不**另加 shell 轮询守护进程，**不**裸写 `pwmchip0/pwm3`，**不**移除无线灯的
 `phy0tpt` 原生触发。
@@ -115,6 +129,7 @@ configs/wifi-mt76.config   # MT7916 开源 mt76 无线驱动（kmod-mt7915e / mt
 │   ├── fix_g7615v2_lamps.py            # DTS 三灯映射 + LEDS_PWM 配置（节点级定位 + 校验，可重复执行）
 │   ├── patch_pon_wan_net_led.py        # net 灯改由 zte-pond 读 WAN 拨号状态三态驱动（方案 A）
 │   ├── patch_g7615v2_keys.py           # 绑定 WPS 键 gpio0.0 / 无线开关 gpio1.14(KEY_RFKILL)，直连原生 rfkill 翻转
+│   ├── patch_g7615v2_wlan_led.py       # 种子 WLAN 灯出厂默认段：netdev phy0-ap0(2G) link tx rx，LuCI 可改
 │   ├── patch-upstream.py              # 上游兼容性补丁（取自 Nattsu39，幂等）
 │   └── prune-kmods.py                 # 无关 kmod 裁剪（取自 Nattsu39）
 └── README.md
