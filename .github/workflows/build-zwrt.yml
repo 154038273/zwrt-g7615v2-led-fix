@@ -18,12 +18,9 @@ on:
 permissions:
   contents: write
 
-# 同一时间只允许一个编译任务在跑：新触发的任务排队等待，
-# 不会与正在进行的编译并行（cancel-in-progress: false）。
-# 若希望新任务直接取消旧任务，可改为 true。
-concurrency:
-  group: zwrt-g7615v2-build
-  cancel-in-progress: false
+# 不使用 concurrency 排队：若已有编译在跑，新触发的任务由首个
+# "Check for an already-running build" 步骤判定后直接跳过
+# （不排队等待、也不取消正在进行的旧任务）。
 
 jobs:
   build:
@@ -38,12 +35,34 @@ jobs:
       - name: Checkout config repo
         uses: actions/checkout@v4
 
+      - name: "Check for an already-running build"
+        id: busy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SELF_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -e
+          # 列出本工作流所有未结束（in_progress / queued）的运行并排除自身；
+          # 只要还有别的在跑，本次就跳过：不排队等待、也不取消旧任务。
+          OTHER=$(gh api "repos/${{ github.repository }}/actions/workflows/${{ github.workflow }}/runs?per_page=50" \
+            --jq '[.workflow_runs[] | select(.id != ($ENV.SELF_RUN_ID|tonumber))
+                   | select(.status == "in_progress" or .status == "queued")] | length')
+          OTHER=${OTHER:-0}
+          echo "self_run=${SELF_RUN_ID} other_active=${OTHER}"
+          if [ "$OTHER" -gt 0 ]; then
+            echo "::notice::Another build is active; skipping this run."
+            echo "busy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "busy=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: "Check upstream changes (scheduled: skip if unchanged)"
         id: check_upstream
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
+          BUSY: ${{ steps.busy.outputs.busy }}
         run: |
           set -e
           UPSTREAM_SHA=$(curl -s "https://api.github.com/repos/fxfall/ZWRT/commits/next" | jq -r '.sha')
@@ -54,7 +73,10 @@ jobs:
           echo "upstream_short=$UPSTREAM_SHORT" >> "$GITHUB_OUTPUT"
           echo "last_release_tag=$LAST_TAG" >> "$GITHUB_OUTPUT"
           echo "last_built_short=$LAST_SHA" >> "$GITHUB_OUTPUT"
-          if [ "$EVENT_NAME" = "schedule" ] && [ -n "$LAST_SHA" ] && [ "$UPSTREAM_SHORT" = "$LAST_SHA" ]; then
+          if [ "$BUSY" = "true" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Active build already exists; skipping this run."
+          elif [ "$EVENT_NAME" = "schedule" ] && [ -n "$LAST_SHA" ] && [ "$UPSTREAM_SHORT" = "$LAST_SHA" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "::notice::No upstream change since $LAST_SHA; scheduled run skipped."
           else
